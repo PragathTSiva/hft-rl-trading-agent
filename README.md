@@ -3,6 +3,7 @@
 ## Jadyn Chowdhury
 <p>
 <img src="https://media.licdn.com/dms/image/v2/C4D03AQHwA7LvEnphRg/profile-displayphoto-shrink_200_200/profile-displayphoto-shrink_200_200/0/1611246818323?e=2147483647&v=beta&t=aK7in0d6vnPu07i9G38-YCpTBWD7YzhF4djldSZcJKU" alt="Me" width="150" style="float: left; margin-right: 15px; border-radius: 50%;">
+
 Hi! My name is Jadyn Chowdhury. I am currently pursuing a dual degree in Computer Science and Aerospace Engineering at the University of Illinois at Urbana-Champaign, with an expected graduation date of May 2025. I am actively seeking full-time opportunities beginning after graduation, where I can apply my technical skills and interdisciplinary background to impactful challenges.
 
 My project experience spans machine learning, autonomous systems, and full-stack development. I recently developed a 2D Relative-Attentional Transformer for portfolio optimization, designed to process historical stock data while accounting for liquidity constraints and market impact costs. I’ve also built an Android weather application that uses the Google Gemini API to provide intelligent weather insights. Additionally, I created a multi-drone synchronization system using motion capture and custom control logic, as well as an autonomous robotic drawing pipeline with a UR3 robotic arm and ROS, combining OpenCV-based image processing and inverse kinematics for path planning.
@@ -15,7 +16,7 @@ My academic background includes coursework in Machine Learning, Deep Learning fo
 
 💼 Access my professional background and resume: [LinkedIn](https://www.linkedin.com/in/jadyn-chowdhury)
 
-📫 Reach out: [jadynnc2@illinois.edu](mailto:jadynnc2@illinois.edu)
+📫 Reach out: [jadynchowdhury123@gmail.com](jadynchowdhury123@gmail.com)
 </p>
 
 ## 📁 Project Structure
