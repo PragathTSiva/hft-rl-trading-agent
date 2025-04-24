@@ -12,6 +12,8 @@ Professionally, I interned at DataSoft Systems as a Full-Stack Software Engineer
 
 My academic background includes coursework in Machine Learning, Deep Learning for Computer Vision, Artificial Intelligence, Text Information Systems, Distributed Systems and Stochastic Processes, all of which have reinforced and complemented my hands-on work.
 
+I’m particularly interested in roles at the intersection of software, AI/ML, and quantitative systems in research, engineering, or financial technology and I’m excited to keep building toward long-term contributions in these spaces.
+
 🌐 Learn more about me and my portfolio: [jadyn-chowdhury.me](https://jadyn-chowdhury.me/)
 
 💼 Access my professional background and resume: [LinkedIn](https://www.linkedin.com/in/jadyn-chowdhury)
