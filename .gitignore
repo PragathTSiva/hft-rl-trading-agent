@@ -1,0 +1,8 @@
+*.csv
+*.key
+*.env
+*.json
+__pycache__/
+logs/
+models/
+.DS_Store
