@@ -1,6 +1,6 @@
 # README.md
 # Team Bios
-## Jadyn Chowdhury
+## Jadyn Chowdhury, <i>Team Lead</i>
 <p>
 <img src="https://media.licdn.com/dms/image/v2/C4D03AQHwA7LvEnphRg/profile-displayphoto-shrink_200_200/profile-displayphoto-shrink_200_200/0/1611246818323?e=2147483647&v=beta&t=aK7in0d6vnPu07i9G38-YCpTBWD7YzhF4djldSZcJKU" alt="Me" width="150" style="float: left; margin-right: 15px; border-radius: 50%;">
 
