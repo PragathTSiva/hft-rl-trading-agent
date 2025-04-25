@@ -2,6 +2,7 @@
 *.key
 *.env
 *.json
+*.md
 __pycache__/
 logs/
 models/
