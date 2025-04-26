@@ -39,9 +39,22 @@ Check out my LinkedIn: [https://www.linkedin.com/in/nicoluo/](https://www.linked
 
 Contact me @ [nicoluo@gmail.com](nicoluo@gmail.com)
 
+
+## Pragath Siva, <i>Team Member</i>
+<p>
+<img src="img/PragathPic.png" alt="Pragath Siva" style="float: left; margin-right: 15px; border-radius: 50%; width: 150px; height: 150px; object-fit: cover;">
+
+Hi! My name is Pragath Siva. I am majoring in Computer Science and Economics at the University of Illinois at Urbana-Champaign, with an expected graduation date of December 2025. I am actively seeking software-engineering, quantitative-developer, or ML/AI research-scientist roles for Spring 2026 and Summer 2026, with a strong preference for work that pushes the state of the art in large-language-model systems.
+
+My project experience spans AI developer tooling, blockchain protocols, browser automation, and applied machine learning. I recently won an Aptos bounty by delivering an AI Dev Assistant that fuses retrieval-augmented generation with structured documentation pipelines to return verifiable code snippets. I also engineered an on-chain IPO flow for memecoin launches, combining Solidity with encrypted weighted-price clearing. Most recently, I built Sophia Automata—a dual-agent research platform that orchestrates browser sessions, semantically ranks web sources, and injects structured summaries into Google Docs in under thirty seconds, demonstrating autonomous LLM agents coordinating across heterogeneous tasks.
+
+My academic background includes advanced coursework in algorithms, computer architecture, statistics, applied econometrics, game theory, and high-frequency trading technology. Taken together with my project work, these studies fuel a passion for  ML/AI, computer vision and financial technology.
+
+💼 LinkedIn: [https://www.linkedin.com/in/pragathsiva](https://www.linkedin.com/in/pragathsiva)  
+🔗 GitHub: [https://github.com/PragathTSiva](https://github.com/PragathTSiva)  
+📫 Reach out: [ptsiva2@illinois.edu](mailto:ptsiva2@illinois.edu)
 </p>
 
-# 📁 Project Structure
 
 ```text
 agitrader/
