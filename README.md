@@ -21,7 +21,27 @@ I’m particularly interested in roles at the intersection of software, AI/ML, a
 📫 Reach out: [jadynchowdhury123@gmail.com](jadynchowdhury123@gmail.com)
 </p>
 
-## 📁 Project Structure
+## Nico Luo, <i>Team Member</i>
+<p>
+<img src="https://media.licdn.com/dms/image/v2/C4D03AQFlvLqfLXOZcw/profile-displayphoto-shrink_400_400/profile-displayphoto-shrink_400_400/0/1647652801836?e=1750896000&v=beta&t=BN8NgU68o2dL6SaYONoTU0pkg5T3FSfY50vrh3UcPic" alt="Me" width="150" style="float: left; margin-right: 15px; border-radius: 50%;">
+
+Hello! My name is Nico Luo and I am a senior studying Computer Science at the University of Illinois at Urbana-Champaign. I will be pursuing a master's degree in Computer Science with a focus on ML/AI, and I will graduate in May 2026. I am open to work as soon as I graduate (Summer 2026) and would be grateful for any and all opportunities to apply my skills and learn about the real-world problems that exist today.
+
+During this upcoming Summer 2025, I will be working at Cadence Design Systems as a Software R&D intern, specifically working on machine learning tools for hardware verification. During the previous summer, I interned at a small startup called Pure Math AI, where I performed many data science tasks, including creating an AWS pipeline to process poorly structured XML data and writing Python scripts for efficient data conversion and processing. I also helped develop a natural language to SQL query tool using LLMs/RAG, during which I applied my machine learning engineering skills.
+
+On my own time, I am currently working on a sports betting tool that will provide users with NBA player prop predictions by developing a custom machine learning model. This model will be trained on a multitude of data points gathered from many sources that include player data, game data, sportsbook data, and much more. This tool will also include a sleek and easy-to-use interface where users can quickly find any information to assist in making the best bets.
+
+In addition to my industry experience and completed/ongoing projects, I have also taken many relevant courses during my time at UIUC. These include Machine Learning, Artificial Intelligence, Database Systems, Computer Security, Communication Networks, and many more.
+
+I am passionate about ML/AI, computer vision, and software engineering and would be interested in roles related to these fields. Please reach out to me if you have any questions or would like to chat! 
+
+Check out my LinkedIn: [https://www.linkedin.com/in/nicoluo/](https://www.linkedin.com/in/nicoluo/)
+
+Contact me @ [nicoluo@gmail.com](nicoluo@gmail.com)
+
+</p>
+
+# 📁 Project Structure
 
 ```text
 agitrader/
