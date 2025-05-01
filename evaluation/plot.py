@@ -1,11 +1,10 @@
 import os
-import sys
 import pandas as pd
 import matplotlib.pyplot as plt
 from sklearn.decomposition import PCA
 from sklearn.manifold import TSNE
 from sklearn.preprocessing import StandardScaler
-from evaluation.cluster import (
+from cluster import (
     cluster_strategy_rediscovery,
     cluster_novel_strategy,
     evaluate_risk_awareness,
@@ -147,8 +146,13 @@ def plot_anomaly(log_df):
 def plot_profitability(log_df):
     """
     plot boxplot of end-of-episode pnl by profit quantile
+
+    prints t-statistic and p-value of one-sample t-test
+    - t-statistic: how many standard errors the sample mean is from 0
+    - p-value: probability of observing a t-statistic as extreme as the one calculated
     """
-    profit_df = evaluate_profitability(log_df)
+    profit_df, t_stat, p_val = evaluate_profitability(log_df)
+    print(f"Mean end-Pnl vs 0: t={t_stat:.3f}, p={p_val:.3f}")
     plt.figure()
     profit_df.boxplot(column='end_pnl', by='profit_quantile')
     plt.xlabel('Profit Quantile')
