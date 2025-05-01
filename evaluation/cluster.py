@@ -4,6 +4,7 @@ from sklearn.decomposition import PCA
 from sklearn.manifold import TSNE
 from sklearn.cluster import DBSCAN
 from sklearn.ensemble import IsolationForest
+from scipy.stats import ttest_1samp
 
 def cluster_strategy_rediscovery(df, pca_components=2, dbscan_eps=0.3, dbscan_min_samples=5):
     """
@@ -135,6 +136,7 @@ def evaluate_profitability(df):
     3. trade_freq: number of non-hold trades per episode, distinguishes between few big trades and many small trades
 
     returns DataFrame with index = episode_id and columns = end_pnl, avg_reward, trade_freq, profit_quantile
+    returns t-statistic and p-value from one-sample t-test
     """
 
     group = df.groupby("episode_id")
@@ -146,4 +148,6 @@ def evaluate_profitability(df):
 
     profit_df["profit_quantile"] = pd.qcut(profit_df["end_pnl"], q=2, labels=['low', 'high'])
 
-    return profit_df
+    t_stat, p_val = ttest_1samp(profit_df["end_pnl"], popmean=0.0)
+
+    return profit_df, t_stat, p_val
