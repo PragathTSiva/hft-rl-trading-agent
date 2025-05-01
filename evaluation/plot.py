@@ -1,9 +1,16 @@
 import os
+import sys
 import pandas as pd
 import matplotlib.pyplot as plt
 from sklearn.decomposition import PCA
+from sklearn.manifold import TSNE
 from sklearn.preprocessing import StandardScaler
-from cluster import cluster_strategy_rediscovery, cluster_novel_strategy
+from evaluation.cluster import (
+    cluster_strategy_rediscovery,
+    cluster_novel_strategy,
+    evaluate_risk_awareness,
+    evaluate_profitability
+)
 
 def plot_reward_per_episode(log_df):
     """
@@ -59,21 +66,45 @@ def plot_action_frequency(log_df):
     plt.title('Action Frequency Distribution')
     plt.show()
 
-def plot_cluster_scatter(emb_df, emb_cols=('emb1', 'emb2'), label_col='cluster'):
+def plot_cluster_scatter(log_df, method, **kwargs):
     """
     plot the cluster scatter plot
+    method: 'rediscovery' or 'novel'
     """
+    if method == "rediscovery":
+        feat_cols = [c for c in log_df.columns if c.startswith("hidden_state_")]
+        feat_cols += ["step_idx", "inventory", "spread", "volume_imbalance"]
+        X = log_df[feat_cols].fillna(0).values
+        X = StandardScaler().fit_transform(X)
+
+        Xr = PCA(n_components=2, random_state=0).fit_transform(X)
+        labels = cluster_strategy_rediscovery(log_df, **kwargs)
+    else:
+        feat_cols = [c for c in log_df.columns if c.startswith("hidden_state_")]
+        feat_cols += ["reward", "spread", "volume_imbalance"]
+        X = log_df[feat_cols].fillna(0).values
+        X = StandardScaler().fit_transform(X)
+
+        Xr = TSNE(n_components=2, random_state=0).fit_transform(X)
+        labels = cluster_novel_strategy(log_df, **kwargs)
+    
+    emb_df = pd.DataFrame(Xr, columns=["emb1", "emb2"])
+    emb_df["cluster"] = labels
+    
     plt.figure()
-    for cluster in emb_df[label_col].unique():
-        cluster_data = emb_df[emb_df[label_col] == cluster]
-        plt.scatter(cluster_data[emb_cols[0]], cluster_data[emb_cols[1]], label=f'Cluster {cluster}', alpha=0.5)
-    plt.xlabel(emb_cols[0])
-    plt.ylabel(emb_cols[1])
-    plt.title('Cluster Scatter Plot')
+    for cluster in sorted(emb_df["cluster"].unique()):
+        cluster_data = emb_df[emb_df["cluster"] == cluster]
+        plt.scatter(cluster_data["emb1"], cluster_data["emb2"], label=f'Cluster {cluster}', alpha=0.5)
+    plt.xlabel("emb1")
+    plt.ylabel("emb2")
+    plt.title(f'Cluster Scatter ({method})')
     plt.colorbar(label='Cluster Label')
     plt.show()
 
 def plot_inventory(log_df):
+    """
+    plot the inventory over time
+    """
     plt.figure()
     for ep, g in log_df.groupby('episode_id'):
         plt.plot(g['step_idx'], g['inventory'], label=f'Episode {ep}')
@@ -82,6 +113,49 @@ def plot_inventory(log_df):
     plt.title('Inventory Over Time')
     plt.grid()
     plt.legend(loc='lower left')
+    plt.show()
+
+def plot_risk_scatter(log_df):
+    """
+    scatter plot of inventory volatility vs. max drawdown, colored by risk category
+    """
+    risk_df = evaluate_risk_awareness(log_df)
+    plt.figure()
+    for cat in risk_df['risk_category'].unique():
+        cat_data = risk_df[risk_df['risk_category'] == cat]
+        plt.scatter(cat_data['inv_std'], cat_data['max_dd'], label=cat, alpha=0.5)
+    plt.xlabel('Inventory Std')
+    plt.ylabel('Max Drawdown')
+    plt.title('Risk Scatter Plot')
+    plt.grid()
+    plt.legend()
+    plt.show()
+
+def plot_anomaly(log_df):
+    """
+    histogram of anomaly flags
+    """
+    risk_df = evaluate_risk_awareness(log_df)
+    counts = risk_df['anomaly'].value_counts()
+    plt.figure()
+    plt.bar(['Normal', 'Anomaly'], [counts.get(False, 0), counts.get(True, 0)])
+    plt.xlabel('Anomaly Flag')
+    plt.ylabel('Count')
+    plt.title('Anomaly Detection Plot')
+    plt.show()
+
+def plot_profitability(log_df):
+    """
+    plot boxplot of end-of-episode pnl by profit quantile
+    """
+    profit_df = evaluate_profitability(log_df)
+    plt.figure()
+    profit_df.boxplot(column='end_pnl', by='profit_quantile')
+    plt.xlabel('Profit Quantile')
+    plt.ylabel('End PnL')
+    plt.title('Profitability by Quantile')
+    plt.suptitle('')
+    plt.grid()
     plt.show()
 
 if __name__ == "__main__":
@@ -93,18 +167,10 @@ if __name__ == "__main__":
     # plot_pnl_over_time(log_df)
     # plot_action_frequency(log_df)
 
-    labels = cluster_strategy_rediscovery(log_df)
+    # labels = cluster_strategy_rediscovery(log_df)
 
-    feat_cols = [c for c in log_df.columns if c.startswith("hidden_state_")]
-    feat_cols += ["step_idx", "inventory", "spread", "volume_imbalance"]
-    X = log_df[feat_cols].fillna(0).values
-    X = StandardScaler().fit_transform(X)
-    pca = PCA(n_components=2, random_state=0)
-    Xr = pca.fit_transform(X)
+    # plot_cluster_scatter(log_df, "rediscovery")
 
-    emb_df = pd.DataFrame(Xr, columns=["emb1", "emb2"])
-    emb_df["cluster"] = labels
+    # plot_inventory(log_df)
 
-    # plot_cluster_scatter(emb_df)
-
-    plot_inventory(log_df)
+    # plot_profitability(log_df)
