@@ -2,9 +2,10 @@ import numpy as np
 import pandas as pd
 from sklearn.decomposition import PCA
 from sklearn.manifold import TSNE
-from sklearn.cluster import DBSCAN, SpectralClustering, KMeans, AgglomerativeClustering
+from sklearn.cluster import DBSCAN
+from sklearn.ensemble import IsolationForest
 
-def cluster_strategy_rediscovery(df: pd.DataFrame, pca_components: int = 2, dbscan_eps: float = 0.5, dbscan_min_samples: int = 5) -> np.ndarray:
+def cluster_strategy_rediscovery(df: pd.DataFrame, pca_components: int = 2, dbscan_eps: float = 0.3, dbscan_min_samples: int = 5) -> np.ndarray:
     """
     PCA + DBSCAN clustering for strategy rediscovery
 
@@ -59,3 +60,67 @@ def cluster_novel_strategy(df: pd.DataFrame, tsne_components: int = 2, dbscan_ep
     labels = db.fit_predict(Xr)
 
     return labels
+
+def evaluate_risk_awareness(df: pd.DataFrame, drawdown_q: float = 0.95, inv_std_q: float = 0.95, lag_q: float = 0.95, iforest_contam: float = 0.05) -> pd.DataFrame:
+    """
+    uses set thresholds and isolation forest to identify risk-aware strategies
+
+    features used: max_drawdown, inventory_std, inventory_max_abs, reactivity_lag
+    1. max_drawdown: size of worst loss in signficant when measuring risk
+    2. inventory_std: high std indicates rapid position changes -> high risk
+    3. inventory_max_abs: single large action can be very risky
+    4. reactivity_lag: high lag indicates slow reaction to market changes and vice versa
+
+    risk categories are "safe", "risky"
+
+    returns DataFrame with index = episode_id and columns = [max_drawdown, inventory_std, reactivity_lag, risk_category]
+    """
+
+    groups = df.groupby("episode_id")
+    data = []
+
+    for ep, g in groups:
+        pnl = g['pnl'].values
+
+        dd = np.maximum.accumulate(pnl) - pnl
+        max_dd = np.max(dd) # max drawdown - how bad was the worst loss
+        
+        inv = g['inventory'].values
+        inv_std = np.std(inv) # inv std tells how much agent changes position - higher std = higher risk
+
+        lags = []
+
+        for i in range(1, len(pnl)):
+            if pnl[i] < pnl[i-1]:
+                # we measure lag when drawdown occurs
+                base = abs(inv[i-1]) # check position size at time of drawdown
+
+                for j in range(i+1, len(inv)):
+                    if inv[j] < base:
+                        lag = g["step_idx"].iloc[j] - g["step_idx"].iloc[i] # reactivity lag
+                        lags.append(lag)
+                        break
+            
+        react_lag = np.mean(lags) if len(lags) > 0 else 0 # avg reactivity lag for episode
+        data.append((ep, max_dd, inv_std, react_lag))
+    
+    risk_df = pd.DataFrame(data, columns=["episode_id", "max_dd", "inv_std", "react_lag"]).set_index("episode_id")
+
+    thresh_dd = risk_df["max_dd"].quantile(drawdown_q)
+    thresh_std = risk_df["inv_std"].quantile(inv_std_q)
+    thresh_lag = risk_df["react_lag"].quantile(lag_q)
+
+    def categorize(row):
+        if row["max_dd"] < thresh_dd and row["inv_std"] < thresh_std and row["react_lag"] < thresh_lag:
+            return "safe"
+        else:
+            return "risky"
+    
+    risk_df["risk_category"] = risk_df.apply(categorize, axis=1)
+
+    iso_forest = IsolationForest(contamination=iforest_contam, random_state=0)
+    scores = iso_forest.fit_predict(risk_df[["max_dd", "inv_std", "react_lag"]])
+
+    risk_df["anomaly"] = (scores == -1)
+    
+    return risk_df
