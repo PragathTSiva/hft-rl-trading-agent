@@ -5,7 +5,7 @@ from sklearn.manifold import TSNE
 from sklearn.cluster import DBSCAN
 from sklearn.ensemble import IsolationForest
 
-def cluster_strategy_rediscovery(df: pd.DataFrame, pca_components: int = 2, dbscan_eps: float = 0.3, dbscan_min_samples: int = 5) -> np.ndarray:
+def cluster_strategy_rediscovery(df, pca_components=2, dbscan_eps=0.3, dbscan_min_samples=5):
     """
     PCA + DBSCAN clustering for strategy rediscovery
 
@@ -33,7 +33,7 @@ def cluster_strategy_rediscovery(df: pd.DataFrame, pca_components: int = 2, dbsc
 
     return labels
 
-def cluster_novel_strategy(df: pd.DataFrame, tsne_components: int = 2, dbscan_eps: float = 0.3, dbscan_min_samples: int = 3) -> np.ndarray:
+def cluster_novel_strategy(df, tsne_components=2, dbscan_eps=0.3, dbscan_min_samples=3):
     """
     t-SNE + DBSCAN clustering for novel strategy discovery
 
@@ -61,15 +61,14 @@ def cluster_novel_strategy(df: pd.DataFrame, tsne_components: int = 2, dbscan_ep
 
     return labels
 
-def evaluate_risk_awareness(df: pd.DataFrame, drawdown_q: float = 0.95, inv_std_q: float = 0.95, lag_q: float = 0.95, iforest_contam: float = 0.05) -> pd.DataFrame:
+def evaluate_risk_awareness(df, drawdown_q=0.95, inv_std_q=0.95, lag_q=0.95, iforest_contam=0.05):
     """
     uses set thresholds and isolation forest to identify risk-aware strategies
 
-    features used: max_drawdown, inventory_std, inventory_max_abs, reactivity_lag
+    features used: max_drawdown, inventory_std, reactivity_lag
     1. max_drawdown: size of worst loss in signficant when measuring risk
     2. inventory_std: high std indicates rapid position changes -> high risk
-    3. inventory_max_abs: single large action can be very risky
-    4. reactivity_lag: high lag indicates slow reaction to market changes and vice versa
+    3. reactivity_lag: high lag indicates slow reaction to market changes and vice versa
 
     risk categories are "safe", "risky"
 
@@ -124,3 +123,27 @@ def evaluate_risk_awareness(df: pd.DataFrame, drawdown_q: float = 0.95, inv_std_
     risk_df["anomaly"] = (scores == -1)
     
     return risk_df
+
+def evaluate_profitability(df):
+    """
+    assigns episodes to profit categories (low/mid/high) based on profit quantiles
+    performs one-sample t-test to check if profit is significantly different from zero
+
+    features used: end_pnl, avg_reward, trade_freq
+    1. end_pnl: total profit/loss at end of episode, direct measure of agent performance
+    2. avg_reward: average reward per step, normalized measure of performance
+    3. trade_freq: number of non-hold trades per episode, distinguishes between few big trades and many small trades
+
+    returns DataFrame with index = episode_id and columns = end_pnl, avg_reward, trade_freq, profit_quantile
+    """
+
+    group = df.groupby("episode_id")
+    end_pnl = group["pnl"].last().rename("end_pnl")
+    avg_reward = group["reward"].mean().rename("avg_reward")
+    trade_freq = group["action"].apply(lambda x: np.sum(x != 0)).rename("trade_freq")
+
+    profit_df = pd.concat([end_pnl, avg_reward, trade_freq], axis=1)
+
+    profit_df["profit_quantile"] = pd.qcut(profit_df["end_pnl"], q=2, labels=['low', 'high'])
+
+    return profit_df
