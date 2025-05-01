@@ -6,7 +6,8 @@ from stable_baselines3.common.vec_env import DummyVecEnv
 from stable_baselines3.common.monitor import Monitor
 from stable_baselines3.common.callbacks import BaseCallback
 from sb3_contrib.ppo_recurrent import RecurrentPPO
-from agent.callbacks import EarlyStoppingCallback, CheckpointCallback
+from callbacks import EarlyStoppingCallback, CheckpointCallback
+from policy import make_trading_lstm_policy
 
 
 def train_agent(
@@ -66,9 +67,13 @@ def train_agent(
             )
         )
     
-    # Initialize PPO model with LSTM policy
+    # Determine policy to use - default or custom
+    use_custom_policy = config.get("use_custom_policy", False)
+    policy = make_trading_lstm_policy() if use_custom_policy else "MlpLstmPolicy"
+    
+    # Initialize PPO model with selected policy
     model = RecurrentPPO(
-        "MlpLstmPolicy",
+        policy,
         train_env,
         learning_rate=config.get("learning_rate", 3e-4),
         n_steps=config.get("n_steps", 2048),
