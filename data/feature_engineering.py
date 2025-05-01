@@ -34,6 +34,9 @@ def build_features(
     first_valid = df[(df.bid_price > 0) & (df.ask_price > 0)].index.min()
     df = df.loc[first_valid:]
 
+    # Drop data after end of trading day (4:00 PM)
+    df = df.between_time("09:30", "16:00")
+
     # Level-1 features
     df["mid_price"]     = (df["bid_price"] + df["ask_price"]) / 2
     df["spread"]        = df["ask_price"] - df["bid_price"]
