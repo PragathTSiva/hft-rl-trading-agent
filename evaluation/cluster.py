@@ -9,7 +9,7 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.cluster import KMeans
 from scipy.stats import ttest_1samp
 
-def cluster_strategy_rediscovery(df, pca_components=3, dbscan_eps=0.4, dbscan_min_samples=5):
+def cluster_strategy_rediscovery(df, pca_components=3, min_samples=10, min_cluster_size=50):
     """
     PCA + HDBSCAN clustering for strategy rediscovery
 
@@ -67,7 +67,7 @@ def cluster_strategy_rediscovery(df, pca_components=3, dbscan_eps=0.4, dbscan_mi
 
     # clusterer = DBSCAN(eps=dbscan_eps, min_samples=dbscan_min_samples)
     # clusterer = KMeans(n_clusters=2, random_state=0)
-    clusterer = hdbscan.HDBSCAN(min_samples=10, min_cluster_size=50, metric="euclidean", cluster_selection_method="eom")
+    clusterer = hdbscan.HDBSCAN(min_samples=min_samples, min_cluster_size=min_cluster_size, metric="euclidean", cluster_selection_method="eom")
     labels = clusterer.fit_predict(Xr)
     return labels
 
