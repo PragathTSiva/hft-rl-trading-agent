@@ -71,7 +71,7 @@ def cluster_strategy_rediscovery(df, pca_components=3, min_samples=10, min_clust
     labels = clusterer.fit_predict(Xr)
     return labels
 
-def cluster_novel_strategy(df, tsne_components=2, dbscan_eps=0.3, dbscan_min_samples=3):
+def cluster_novel_strategy(df, tsne_components=2, min_samples=10, min_cluster_size=50):
     """
     t-SNE + DBSCAN clustering for novel strategy discovery
 
@@ -95,8 +95,8 @@ def cluster_novel_strategy(df, tsne_components=2, dbscan_eps=0.3, dbscan_min_sam
     tsne = TSNE(n_components=tsne_components, init="random", random_state=0)
     Xr = tsne.fit_transform(X)
 
-    db = DBSCAN(eps=dbscan_eps, min_samples=dbscan_min_samples)
-    labels = db.fit_predict(Xr)
+    clusterer = hdbscan.HDBSCAN(min_samples=min_samples, min_cluster_size=min_cluster_size, metric="euclidean", cluster_selection_method="eom")
+    labels = clusterer.fit_predict(Xr)
 
     return labels
 
