@@ -1,7 +1,7 @@
 import torch as th
 import torch.nn as nn
 import numpy as np
-from gymnasium import spaces
+from gymnasium import spaces  # Use gymnasium for compatibility with SB3
 from typing import Dict, Tuple, List, Any, Optional, Union
 
 from stable_baselines3.common.policies import ActorCriticPolicy
