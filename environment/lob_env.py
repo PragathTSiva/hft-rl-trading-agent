@@ -1,9 +1,14 @@
+import os
 import gymnasium as gym
 from gym import spaces
 import numpy as np
 from environment.state_builder import StateBuilder
 from environment.fills import FillsLedger
 from reward.reward import RewardFunction
+from evaluation.logger import Logger
+
+DEFAULT_LOG_DIR = os.path.join(os.getcwd(), "training_logs")
+os.makedirs(DEFAULT_LOG_DIR, exist_ok=True)
 
 class LOBEnv(gym.Env):
     """
@@ -51,6 +56,17 @@ class LOBEnv(gym.Env):
         )
         self.reward_fn.reset()
 
+        headers = [
+            'episode_id','step_idx','timestamp','strategy',
+            'mid_price','spread','depth1_bid','depth1_ask',
+            'volume_imbalance','price_velocity','action',
+            'reward','pnl','inventory','done'
+        ]
+        log_path = os.path.join(DEFAULT_LOG_DIR, "training_log.csv")
+        self.logger = Logger(log_path, headers=headers)
+        # a small state‐variable to track episodes
+        self.current_episode = 0
+
         # Action space: 0=hold,1=buy,2=sell
         self.action_space = spaces.Discrete(3)
 
@@ -71,6 +87,7 @@ class LOBEnv(gym.Env):
 
     def reset(self):
         self.current_step = 0
+        self.current_episode += 1
         self.fills_ledger.reset()
         self.reward_fn.reset()
         self.trade_history.clear()
@@ -119,11 +136,35 @@ class LOBEnv(gym.Env):
         info = {
             'timestamp':      ts,
             'inventory':      inventory,
+            'mid_price':      mid_price,
+            'spread':         spread,
+            'depth1_bid':     obs[self.state_columns.index('depth1_bid')],
+            'depth1_ask':     obs[self.state_columns.index('depth1_ask')],
+            'volume_imbalance': info.get('volume_imbalance', np.nan),
+            'price_velocity': info.get('price_velocity', np.nan),
             'realized_pnl':   pnl_realized,
             'unrealized_pnl': pnl_unrealized,
             'action_mask':    self._action_mask(),
             **self.reward_fn.get_reward_components()
         }
+
+        # Log step data using Logger
+        self.logger.log_step(
+            episode_id       = self.current_episode,
+            step_idx         = self.current_step,
+            timestamp        = ts,
+            mid_price        = mid_price,
+            spread           = spread,
+            depth1_bid       = info['depth1_bid'],
+            depth1_ask       = info['depth1_ask'],
+            volume_imbalance = info['volume_imbalance'],
+            price_velocity   = info['price_velocity'],
+            action           = action,
+            reward           = reward,
+            pnl              = pnl_realized + pnl_unrealized,
+            inventory        = inventory,
+            done             = done
+        )
 
         # Log trade history
         self.trade_history.append({
