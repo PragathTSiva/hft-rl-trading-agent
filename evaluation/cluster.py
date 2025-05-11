@@ -1,17 +1,20 @@
 import numpy as np
 import pandas as pd
+import hdbscan
 from sklearn.decomposition import PCA
 from sklearn.manifold import TSNE
 from sklearn.cluster import DBSCAN
 from sklearn.ensemble import IsolationForest
+from sklearn.preprocessing import StandardScaler
+from sklearn.cluster import KMeans
 from scipy.stats import ttest_1samp
 
-def cluster_strategy_rediscovery(df, pca_components=2, dbscan_eps=0.3, dbscan_min_samples=5):
+def cluster_strategy_rediscovery(df, pca_components=3, min_samples=10, min_cluster_size=50):
     """
-    PCA + DBSCAN clustering for strategy rediscovery
+    PCA + HDBSCAN clustering for strategy rediscovery
 
     PCA to reduce feature dimensionality
-    DBSCAN to cluster the data - known strategies tend to form dense clusters based on timing, imbalance, inventory, and agent hidden state embeddings
+    HDBSCAN to cluster the data - known strategies tend to form dense clusters based on timing, imbalance, inventory, and agent hidden state embeddings
 
     features used: step_idx, inventory, spread, volume_imbalance, hidden_states
     1. step_idx: allows clusters to distinguish between fast and slow strategies
@@ -19,22 +22,56 @@ def cluster_strategy_rediscovery(df, pca_components=2, dbscan_eps=0.3, dbscan_mi
     3. spread and volume_imbalance: can distinguish between spread-capture and directional strategies
     4. hidden_states: provides LSTM agent's internal representation of the market state
 
+    features were engineered to potentially distinguish between strategies. some of these include
+    1. price action correlation: price_velocity * action (1 for buy, -1 for sell, 0 otherwise)
+    2. directional correctness: based on if action is "correct" based on price_velocity
+
     returns array of cluster labels
     """
 
-    feat_cols = [c for c in df.columns if c.startswith("hidden_state_")]
-    feat_cols += ["step_idx", "inventory", "spread", "volume_imbalance"]
-    X = df[feat_cols].fillna(0).values
+    df = df.copy()
 
+    # normalized timestamp from step_idx
+    df["step_idx_norm"] = df["step_idx"] / df["step_idx"].max()
+
+    # price action correlation - captures differences between trading strategies based on market movement and action
+    df["px_act_corr"] = df["price_velocity"] * np.where(df["action"]==1,  1, np.where(df.action==2, -1, 0))
+
+    # directional correctness - captures frequency of correct vs incorrect actions
+    df["dir_correct"] = ((df["price_velocity"]>0)&(df["action"]==1)) | ((df["price_velocity"]<0)&(df["action"]==2))
+    df["dir_correct"] = df["dir_correct"].astype(int)
+
+    # can distinguish between strategies that trade continuously vs. those that trade more infrequently
+    df["trade_count"] = df.groupby("episode_id")["action"].cumsum()
+    df["churn"] = df["trade_count"].diff().fillna(0)
+
+    # smooths out price velocity to reduce noise
+    df["vel_ma5"] = df["price_velocity"].rolling(5).mean().fillna(0)
+
+    # how fast and which direction the agent's position is moving
+    df["inv_diff"] = df["inventory"].diff().fillna(0)
+
+    feat_cols = [c for c in df.columns if c.startswith("hidden_state_")] + [
+        "step_idx_norm", "inventory", "spread", "volume_imbalance",
+        "price_velocity", "px_act_corr", "dir_correct", "churn",
+        "vel_ma5", "inv_diff", "reward", "pnl"
+    ]
+
+    # feat_cols = [c for c in df.columns if c.startswith("hidden_state_")] + [
+    #     "step_idx_norm", "inventory", "spread", "volume_imbalance", "price_velocity"
+    # ]
+
+    X = StandardScaler().fit_transform(df[feat_cols].fillna(0))
     pca = PCA(n_components=pca_components, random_state=0)
     Xr = pca.fit_transform(X)
 
-    db = DBSCAN(eps=dbscan_eps, min_samples=dbscan_min_samples)
-    labels = db.fit_predict(Xr)
-
+    # clusterer = DBSCAN(eps=dbscan_eps, min_samples=dbscan_min_samples)
+    # clusterer = KMeans(n_clusters=2, random_state=0)
+    clusterer = hdbscan.HDBSCAN(min_samples=min_samples, min_cluster_size=min_cluster_size, metric="euclidean", cluster_selection_method="eom")
+    labels = clusterer.fit_predict(Xr)
     return labels
 
-def cluster_novel_strategy(df, tsne_components=2, dbscan_eps=0.3, dbscan_min_samples=3):
+def cluster_novel_strategy(df, tsne_components=2, min_samples=10, min_cluster_size=50):
     """
     t-SNE + DBSCAN clustering for novel strategy discovery
 
@@ -53,12 +90,13 @@ def cluster_novel_strategy(df, tsne_components=2, dbscan_eps=0.3, dbscan_min_sam
     feat_cols = [c for c in df.columns if c.startswith("hidden_state_")]
     feat_cols += ["reward", "spread", "volume_imbalance"]
     X = df[feat_cols].fillna(0).values
+    X = StandardScaler().fit_transform(X)
 
     tsne = TSNE(n_components=tsne_components, init="random", random_state=0)
     Xr = tsne.fit_transform(X)
 
-    db = DBSCAN(eps=dbscan_eps, min_samples=dbscan_min_samples)
-    labels = db.fit_predict(Xr)
+    clusterer = hdbscan.HDBSCAN(min_samples=min_samples, min_cluster_size=min_cluster_size, metric="euclidean", cluster_selection_method="eom")
+    labels = clusterer.fit_predict(Xr)
 
     return labels
 
