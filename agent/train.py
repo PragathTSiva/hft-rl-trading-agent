@@ -1,7 +1,7 @@
 import os
 import copy
 from typing import Dict, Any, List
-import gymnasium as gym
+import gymnasium as gym  # Use gymnasium for compatibility with SB3
 from stable_baselines3.common.vec_env import DummyVecEnv
 from stable_baselines3.common.monitor import Monitor
 from stable_baselines3.common.callbacks import BaseCallback
