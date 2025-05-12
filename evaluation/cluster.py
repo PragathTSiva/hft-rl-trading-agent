@@ -14,13 +14,12 @@ def cluster_strategy_rediscovery(df, pca_components=3, min_samples=10, min_clust
     PCA + HDBSCAN clustering for strategy rediscovery
 
     PCA to reduce feature dimensionality
-    HDBSCAN to cluster the data - known strategies tend to form dense clusters based on timing, imbalance, inventory, and agent hidden state embeddings
+    HDBSCAN to cluster the data - known strategies tend to form dense clusters based on timing, imbalance, inventory
 
-    features used: step_idx, inventory, spread, volume_imbalance, hidden_states
+    features used: step_idx, inventory, spread, volume_imbalance
     1. step_idx: allows clusters to distinguish between fast and slow strategies
     2. inventory: can distinguish between strategies such as market making vs. momentum trading
     3. spread and volume_imbalance: can distinguish between spread-capture and directional strategies
-    4. hidden_states: provides LSTM agent's internal representation of the market state
 
     features were engineered to potentially distinguish between strategies. some of these include
     1. price action correlation: price_velocity * action (1 for buy, -1 for sell, 0 otherwise)
@@ -51,13 +50,13 @@ def cluster_strategy_rediscovery(df, pca_components=3, min_samples=10, min_clust
     # how fast and which direction the agent's position is moving
     df["inv_diff"] = df["inventory"].diff().fillna(0)
 
-    feat_cols = [c for c in df.columns if c.startswith("hidden_state_")] + [
+    feat_cols = [
         "step_idx_norm", "inventory", "spread", "volume_imbalance",
         "price_velocity", "px_act_corr", "dir_correct", "churn",
         "vel_ma5", "inv_diff", "reward", "pnl"
     ]
 
-    # feat_cols = [c for c in df.columns if c.startswith("hidden_state_")] + [
+    # feat_cols = [
     #     "step_idx_norm", "inventory", "spread", "volume_imbalance", "price_velocity"
     # ]
 
@@ -79,16 +78,14 @@ def cluster_novel_strategy(df, tsne_components=2, min_samples=10, min_cluster_si
     (exaggerates small, tight clusters that might correspond to a novel strategy)
     DBSCAN to cluster these novel strategy clusters
 
-    features used: reward, spread, volume_imbalance, hidden_states
+    features used: reward, spread, volume_imbalance
     1. reward: emphasizes trades that have unusually high profitability and risk-adjusted returns
     2. spread and volume_imbalance: helps explain how the reward was achieved
-    3. hidden_states: provides LSTM agent's internal representation of the market state
 
     returns array of cluster labels
     """
 
-    feat_cols = [c for c in df.columns if c.startswith("hidden_state_")]
-    feat_cols += ["reward", "spread", "volume_imbalance"]
+    feat_cols = ["reward", "spread", "volume_imbalance"]
     X = df[feat_cols].fillna(0).values
     X = StandardScaler().fit_transform(X)
 
