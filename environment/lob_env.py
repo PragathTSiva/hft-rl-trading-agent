@@ -1,6 +1,6 @@
 import os
 import gymnasium as gym
-from gym import spaces
+from gymnasium import spaces
 import numpy as np
 from environment.state_builder import StateBuilder
 from environment.fills import FillsLedger
@@ -85,13 +85,15 @@ class LOBEnv(gym.Env):
         # History log for rendering / callbacks
         self.trade_history = []
 
-    def reset(self):
+    def reset(self, *, seed=None, options=None):
+        super().reset(seed=seed)  # needed if implement RNG
         self.current_step = 0
         self.current_episode += 1
         self.fills_ledger.reset()
         self.reward_fn.reset()
         self.trade_history.clear()
-        return self.state_builder.get_state(self.current_step)
+        obs = self.state_builder.get_state(self.current_step)
+        return obs, {}  # Gymnasium expects 2-tuple: (obs, info)
 
     def step(self, action):
         obs = self.state_builder.get_state(self.current_step)
@@ -138,10 +140,10 @@ class LOBEnv(gym.Env):
             'inventory':      inventory,
             'mid_price':      mid_price,
             'spread':         spread,
-            'depth1_bid':     obs[self.state_columns.index('depth1_bid')],
-            'depth1_ask':     obs[self.state_columns.index('depth1_ask')],
-            'volume_imbalance': info.get('volume_imbalance', np.nan),
-            'price_velocity': info.get('price_velocity', np.nan),
+            'bid_price':      obs[self.state_columns.index('bid_price')],
+            'ask_price':      obs[self.state_columns.index('ask_price')],
+            'volume_imbalance': obs[self.state_columns.index('vol_imbalance')],
+            'price_velocity': obs[self.state_columns.index('mid_diff')], 
             'realized_pnl':   pnl_realized,
             'unrealized_pnl': pnl_unrealized,
             'action_mask':    self._action_mask(),
@@ -155,8 +157,8 @@ class LOBEnv(gym.Env):
             timestamp        = ts,
             mid_price        = mid_price,
             spread           = spread,
-            depth1_bid       = info['depth1_bid'],
-            depth1_ask       = info['depth1_ask'],
+            depth1_bid       = info['bid_price'],
+            depth1_ask       = info['ask_price'],
             volume_imbalance = info['volume_imbalance'],
             price_velocity   = info['price_velocity'],
             action           = action,
@@ -176,7 +178,7 @@ class LOBEnv(gym.Env):
             'realized_pnl': pnl_realized
         })
 
-        return next_obs, reward, done, info
+        return next_obs, reward, done, False, info
 
     def _can_buy(self):
         return self.fills_ledger.get_inventory() < self.inventory_limit

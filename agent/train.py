@@ -6,9 +6,9 @@ from stable_baselines3.common.vec_env import DummyVecEnv
 from stable_baselines3.common.monitor import Monitor
 from stable_baselines3.common.callbacks import BaseCallback
 from sb3_contrib.ppo_recurrent import RecurrentPPO
-from callbacks import EarlyStoppingCallback, CheckpointCallback
-from policy import make_trading_lstm_policy
-from stable_baselines3.common.callbacks import ProgressBarCallback
+from agent.callbacks import EarlyStoppingCallback, CheckpointCallback
+from agent.policy import make_trading_lstm_policy
+# from stable_baselines3.common.callbacks import TQDMProgressBarManager
 
 def train_agent(
     env: gym.Env,
@@ -34,9 +34,9 @@ def train_agent(
     for dir_path in [log_dir, save_path]:
         os.makedirs(dir_path, exist_ok=True)
     
-    # Create safe environment factory function
+    # Create safe environment factory function (do not deep copy to avoid copying non-pickleable object conflicts)
     def make_env():
-        return Monitor(copy.deepcopy(env))
+        return Monitor(env)
     
     # Setup vectorized environment
     n_envs = config.get("n_envs", 1)

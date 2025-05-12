@@ -29,7 +29,7 @@ class Logger:
         :param logging_data: dictionary containing data to be logged
         """
         if self._writer is None:
-            if self._headers is None:
+            if self.headers is None:
                 self.headers = list(logging_data.keys())
             self._writer = csv.DictWriter(self._file, fieldnames=self.headers)
             self._writer.writeheader()
