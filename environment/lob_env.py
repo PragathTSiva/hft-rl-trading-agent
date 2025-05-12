@@ -59,7 +59,7 @@ class LOBEnv(gym.Env):
         headers = [
             'episode_id','step_idx','timestamp','mid_price',
             'spread','depth1_bid','depth1_ask','volume_imbalance',
-            'price_velocity','action','reward','pnl','inventory'
+            'price_velocity','action','reward','pnl','inventory','done'
         ]
         log_path = os.path.join(DEFAULT_LOG_DIR, "training_log.csv")
         self.logger = Logger(log_path, headers=headers)
