@@ -57,10 +57,9 @@ class LOBEnv(gym.Env):
         self.reward_fn.reset()
 
         headers = [
-            'episode_id','step_idx','timestamp','strategy',
-            'mid_price','spread','depth1_bid','depth1_ask',
-            'volume_imbalance','price_velocity','action',
-            'reward','pnl','inventory','done'
+            'episode_id','step_idx','timestamp','mid_price',
+            'spread','depth1_bid','depth1_ask','volume_imbalance',
+            'price_velocity','action','reward','pnl','inventory'
         ]
         log_path = os.path.join(DEFAULT_LOG_DIR, "training_log.csv")
         self.logger = Logger(log_path, headers=headers)
