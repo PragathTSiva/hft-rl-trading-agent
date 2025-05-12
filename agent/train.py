@@ -8,7 +8,7 @@ from stable_baselines3.common.callbacks import BaseCallback
 from sb3_contrib.ppo_recurrent import RecurrentPPO
 from callbacks import EarlyStoppingCallback, CheckpointCallback
 from policy import make_trading_lstm_policy
-
+from stable_baselines3.common.callbacks import ProgressBarCallback
 
 def train_agent(
     env: gym.Env,
@@ -84,11 +84,15 @@ def train_agent(
         tensorboard_log=log_dir,
         verbose=verbose
     )
-    
+
+    # ProgressBarCallback
+    extra_callbacks = config.get("extra_callbacks", [])
+    all_callbacks = callbacks + extra_callbacks if callbacks or extra_callbacks else None
+
     # Train the model
     model.learn(
         total_timesteps=config.get("total_timesteps", 100000),
-        callback=callbacks if callbacks else None
+        callback=all_callbacks
     )
     
     # Save final model
