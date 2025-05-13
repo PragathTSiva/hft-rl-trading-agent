@@ -10,15 +10,17 @@ class RewardFunction:
     
     def __init__(
         self,
-        pnl_weight: float = 1.0,
-        spread_capture_weight: float = 0.5,
-        inventory_risk_weight: float = 0.3,
-        drawdown_weight: float = 0.3,
-        action_cost: float = 0.01,
-        max_inventory_penalty: float = 1.0,
+        pnl_weight: float = 2.0,
+        spread_capture_weight: float = 0.2,
+        inventory_risk_weight: float = 0.1,
+        drawdown_weight: float = 0.05,
+        action_cost: float = 0.001,
+        max_inventory_penalty: float = 0.5,
         normalize_rewards: bool = True,
-        max_drawdown_penalty: float = 1.0,
-        drawdown_lookback: int = 20,
+        clip_min: float = -3.0,
+        clip_max: float = 3.0,
+        max_drawdown_penalty: float = 0.5,
+        drawdown_lookback: int = 50,
         **kwargs
     ):
         """
@@ -42,6 +44,8 @@ class RewardFunction:
         self.action_cost = action_cost
         self.max_inventory_penalty = max_inventory_penalty
         self.normalize_rewards = normalize_rewards
+        self.clip_min = clip_min
+        self.clip_max = clip_max
         self.max_drawdown_penalty = max_drawdown_penalty
         self.drawdown_lookback = drawdown_lookback
         
@@ -131,6 +135,12 @@ class RewardFunction:
         # Normalize if needed
         if self.normalize_rewards:
             total_reward = self._normalize_reward(total_reward)
+
+        # Clip reward
+        if (self.clip_min is not None) or (self.clip_max is not None):
+            low_clip = self.clip_min if self.clip_min is not None else total_reward
+            high_clip = self.clip_max if self.clip_max is not None else total_reward
+            total_reward = np.clip(total_reward, low_clip, high_clip)
             
         return total_reward
     
