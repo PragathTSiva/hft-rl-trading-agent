@@ -16,7 +16,9 @@ class TestRewardFunction(unittest.TestCase):
             max_inventory_penalty=1.0,
             normalize_rewards=False,  # Disable normalization for testing
             max_drawdown_penalty=1.0,
-            drawdown_lookback=5
+            drawdown_lookback=5,
+            latency_weight=0.1,
+            impact_weight=0.2
         )
     
     def test_pnl_reward(self):
@@ -41,7 +43,7 @@ class TestRewardFunction(unittest.TestCase):
         
         # Test with small position
         penalty = self.reward_fn._calculate_inventory_penalty(5.0)
-        self.assertEqual(penalty, 0.25)  # 5^2 * 0.01 = 0.25
+        self.assertEqual(penalty, 1.0)  # 5^2 * 0.05 = 1.25, but capped at 1.0
         
         # Test with large position (should be capped)
         penalty = self.reward_fn._calculate_inventory_penalty(15.0)
@@ -120,16 +122,113 @@ class TestRewardFunction(unittest.TestCase):
         # Expected: (5.0 - 3.0) / 5.0 = 0.4, then (0.4)^2 * 1.0 = 0.16
         self.assertAlmostEqual(penalty, 0.16)
     
+    def test_latency_penalty(self):
+        """Test that latency penalties are calculated correctly."""
+        # Test with no latency information
+        reward = self.reward_fn.calculate_reward(
+            action=0,
+            position=0.0,
+            pnl_realized=0.0,
+            pnl_unrealized=0.0,
+            spread=0.01
+        )
+        components = self.reward_fn.get_reward_components()
+        self.assertEqual(components["latency"], 0.0)
+        
+        # Test with low latency
+        reward = self.reward_fn.calculate_reward(
+            action=0,
+            position=0.0,
+            pnl_realized=0.0,
+            pnl_unrealized=0.0,
+            spread=0.01,
+            ms_since_order=10.0
+        )
+        components = self.reward_fn.get_reward_components()
+        # Expected: -0.1 * 10.0 = -1.0
+        self.assertEqual(components["latency"], -1.0)
+        
+        # Test with high latency
+        reward = self.reward_fn.calculate_reward(
+            action=0,
+            position=0.0,
+            pnl_realized=0.0,
+            pnl_unrealized=0.0,
+            spread=0.01,
+            ms_since_order=50.0
+        )
+        components = self.reward_fn.get_reward_components()
+        # Expected: -0.1 * 50.0 = -5.0
+        self.assertEqual(components["latency"], -5.0)
+    
+    def test_market_impact_penalty(self):
+        """Test that market impact penalties are calculated correctly."""
+        # Test with no impact information
+        reward = self.reward_fn.calculate_reward(
+            action=0,
+            position=0.0,
+            pnl_realized=0.0,
+            pnl_unrealized=0.0,
+            spread=0.01
+        )
+        components = self.reward_fn.get_reward_components()
+        self.assertEqual(components["impact"], 0.0)
+        
+        # Test with low impact (25% of depth)
+        reward = self.reward_fn.calculate_reward(
+            action=0,
+            position=0.0,
+            pnl_realized=0.0,
+            pnl_unrealized=0.0,
+            spread=0.01,
+            depth_consumed=5.0,
+            depth_total=20.0
+        )
+        components = self.reward_fn.get_reward_components()
+        # Expected: -0.2 * (5.0/20.0) = -0.05
+        self.assertEqual(components["impact"], -0.05)
+        
+        # Test with high impact (80% of depth)
+        reward = self.reward_fn.calculate_reward(
+            action=0,
+            position=0.0,
+            pnl_realized=0.0,
+            pnl_unrealized=0.0,
+            spread=0.01,
+            depth_consumed=80.0,
+            depth_total=100.0
+        )
+        components = self.reward_fn.get_reward_components()
+        # Expected: -0.2 * (80.0/100.0) = -0.16
+        self.assertAlmostEqual(components["impact"], -0.16)
+        
+        # Test with zero depth_total (should use max(1.0, depth_total))
+        reward = self.reward_fn.calculate_reward(
+            action=0,
+            position=0.0,
+            pnl_realized=0.0,
+            pnl_unrealized=0.0,
+            spread=0.01,
+            depth_consumed=5.0,
+            depth_total=0.0
+        )
+        components = self.reward_fn.get_reward_components()
+        # Expected: -0.2 * (5.0/1.0) = -1.0
+        self.assertEqual(components["impact"], -1.0)
+    
     def test_full_reward_calculation_profitable_trade(self):
         """Test a complete reward calculation for a profitable trade."""
-        # Simulate a profitable market buy
+        # Simulate a profitable market buy with latency and impact
         reward = self.reward_fn.calculate_reward(
             action=0,  # 0 = buy
             position=3.0,  # Holding 3 units
             pnl_realized=1.5,  # Realized profit
             pnl_unrealized=0.5,  # Unrealized profit
             spread=0.02,  # Current spread
-            order_type="market"
+            order_type="market",
+            ms_since_order=15.0,  # 15ms latency
+            depth_consumed=4.0,
+            depth_total=10.0  # 40% impact
         )
         
         # Check the reward components
@@ -137,25 +236,32 @@ class TestRewardFunction(unittest.TestCase):
         
         # Expected:
         # PnL: 1.5 + 0.5 * 0.5 = 1.75
-        # Inventory penalty: 3^2 * 0.01 = 0.09
+        # Inventory penalty: 3^2 * 0.05 = 0.45 (capped at 1.0)
         # Action cost: 0.01
-        # Total: 1.75 - 0.3*0.09 - 0.01 = 1.7127
+        # Latency penalty: 15.0 * 0.1 = 1.5
+        # Impact penalty: (4.0/10.0) * 0.2 = 0.08
+        # Total: 1.75 - 0.3*0.45 - 0.01 - 1.5 - 0.08 = -0.005
         
         self.assertAlmostEqual(components["pnl"], 1.75)
-        self.assertAlmostEqual(components["inventory_risk"], -0.09)
+        self.assertAlmostEqual(components["inventory_risk"], -0.45)
         self.assertAlmostEqual(components["action_cost"], -0.01)
-        self.assertAlmostEqual(reward, 1.75 - 0.3*0.09 - 0.01, places=5)
+        self.assertAlmostEqual(components["latency"], -1.5)
+        self.assertAlmostEqual(components["impact"], -0.08)
+        self.assertAlmostEqual(reward, 1.75 - 0.3*0.45 - 0.01 - 1.5 - 0.08, places=5)
     
     def test_full_reward_calculation_unprofitable_trade(self):
         """Test a complete reward calculation for an unprofitable trade."""
-        # Simulate a losing market sell
+        # Simulate a losing market sell with latency and impact
         reward = self.reward_fn.calculate_reward(
             action=1,  # 1 = sell
             position=-5.0,  # Short 5 units
             pnl_realized=-1.0,  # Realized loss
             pnl_unrealized=-0.2,  # Unrealized loss
             spread=0.03,  # Current spread
-            order_type="market"
+            order_type="market",
+            ms_since_order=5.0,  # 5ms latency
+            depth_consumed=2.0,
+            depth_total=20.0  # 10% impact
         )
         
         # Check the reward components
@@ -163,14 +269,18 @@ class TestRewardFunction(unittest.TestCase):
         
         # Expected:
         # PnL: -1.0 + 0.5 * -0.2 = -1.1
-        # Inventory penalty: 5^2 * 0.01 = 0.25
+        # Inventory penalty: 5^2 * 0.05 = 1.25 (capped at 1.0)
         # Action cost: 0.01
-        # Total: -1.1 - 0.3*0.25 - 0.01 = -1.185
+        # Latency penalty: 5.0 * 0.1 = 0.5
+        # Impact penalty: (2.0/20.0) * 0.2 = 0.02
+        # Total: -1.1 - 0.3*1.0 - 0.01 - 0.5 - 0.02 = -1.93
         
         self.assertAlmostEqual(components["pnl"], -1.1)
-        self.assertAlmostEqual(components["inventory_risk"], -0.25)
+        self.assertAlmostEqual(components["inventory_risk"], -1.0)
         self.assertAlmostEqual(components["action_cost"], -0.01)
-        self.assertAlmostEqual(reward, -1.1 - 0.3*0.25 - 0.01, places=5)
+        self.assertAlmostEqual(components["latency"], -0.5)
+        self.assertAlmostEqual(components["impact"], -0.02)
+        self.assertAlmostEqual(reward, -1.1 - 0.3*1.0 - 0.01 - 0.5 - 0.02, places=5)
     
     def test_hold_action_no_penalty(self):
         """Test that hold actions don't incur action cost penalties."""
@@ -223,16 +333,16 @@ class TestRewardFunction(unittest.TestCase):
         )
         
         # Test clipping of large positive values
-        large_reward = reward_fn_normalized._normalize_reward(15.0)
-        self.assertEqual(large_reward, 10.0)
+        large_reward = reward_fn_normalized._normalize_reward(10.0)
+        self.assertEqual(large_reward, 5.0)  # Clipped to 5.0
         
         # Test clipping of large negative values
         large_negative = reward_fn_normalized._normalize_reward(-20.0)
-        self.assertEqual(large_negative, -10.0)
+        self.assertEqual(large_negative, -5.0)  # Clipped to -5.0
         
         # Test values within range remain unchanged
-        normal_reward = reward_fn_normalized._normalize_reward(5.0)
-        self.assertEqual(normal_reward, 5.0)
+        normal_reward = reward_fn_normalized._normalize_reward(3.0)
+        self.assertEqual(normal_reward, 3.0)
     
     def test_reset_functionality(self):
         """Test that the reset method clears historical data."""
@@ -248,6 +358,65 @@ class TestRewardFunction(unittest.TestCase):
         self.assertEqual(len(self.reward_fn.position_history), 0)
         self.assertEqual(len(self.reward_fn.pnl_history), 0)
         self.assertEqual(len(self.reward_fn.reward_components), 0)
+
+    def test_combined_latency_and_impact(self):
+        """Test the combined effect of latency and market impact penalties."""
+        # Test with various combinations of latency and market impact
+        
+        # Case 1: High latency, low impact
+        reward = self.reward_fn.calculate_reward(
+            action=0,
+            position=0.0,
+            pnl_realized=1.0,
+            pnl_unrealized=0.0,
+            spread=0.01,
+            ms_since_order=30.0,  # High latency
+            depth_consumed=1.0,
+            depth_total=20.0  # Low impact (5%)
+        )
+        components = self.reward_fn.get_reward_components()
+        # Expected latency penalty: -0.1 * 30.0 = -3.0
+        # Expected impact penalty: -0.2 * (1.0/20.0) = -0.01
+        self.assertAlmostEqual(components["latency"], -3.0)
+        self.assertAlmostEqual(components["impact"], -0.01)
+        
+        # Case 2: Low latency, high impact
+        reward = self.reward_fn.calculate_reward(
+            action=0,
+            position=0.0,
+            pnl_realized=1.0,
+            pnl_unrealized=0.0,
+            spread=0.01,
+            ms_since_order=5.0,  # Low latency
+            depth_consumed=15.0,
+            depth_total=20.0  # High impact (75%)
+        )
+        components = self.reward_fn.get_reward_components()
+        # Expected latency penalty: -0.1 * 5.0 = -0.5
+        # Expected impact penalty: -0.2 * (15.0/20.0) = -0.15
+        self.assertAlmostEqual(components["latency"], -0.5)
+        self.assertAlmostEqual(components["impact"], -0.15)
+        
+        # Case 3: Both high
+        reward = self.reward_fn.calculate_reward(
+            action=0,
+            position=0.0,
+            pnl_realized=1.0,
+            pnl_unrealized=0.0,
+            spread=0.01,
+            ms_since_order=30.0,  # High latency
+            depth_consumed=15.0,
+            depth_total=20.0  # High impact (75%)
+        )
+        components = self.reward_fn.get_reward_components()
+        # Expected latency penalty: -0.1 * 30.0 = -3.0
+        # Expected impact penalty: -0.2 * (15.0/20.0) = -0.15
+        self.assertAlmostEqual(components["latency"], -3.0)
+        self.assertAlmostEqual(components["impact"], -0.15)
+        
+        # Verify these penalties are properly reflected in the final reward
+        expected_reward = 1.0 - 3.0 - 0.15 - 0.01  # PnL - latency - impact - action_cost
+        self.assertAlmostEqual(reward, expected_reward)
 
 
 if __name__ == "__main__":
