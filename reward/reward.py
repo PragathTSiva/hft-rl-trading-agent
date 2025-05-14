@@ -181,7 +181,7 @@ class RewardFunction:
         """Calculate penalty for holding large inventory positions."""
         # Simple quadratic penalty based on position size
         # This encourages the agent to keep a balanced book
-        return min(self.max_inventory_penalty, (position ** 2) * 0.01)
+        return min(self.max_inventory_penalty, (position ** 2) * 0.05)
     
     def _calculate_drawdown_penalty(self) -> float:
         """
@@ -222,7 +222,7 @@ class RewardFunction:
     def _normalize_reward(self, reward: float) -> float:
         """Normalize reward to a reasonable scale."""
         # Simple clipping for now, can be enhanced with more sophisticated normalization
-        return np.clip(reward, -10.0, 10.0)
+        return np.clip(reward, -5.0, 5.0)
     
     def get_reward_components(self) -> Dict[str, float]:
         """Return the individual reward components for debugging."""
