@@ -36,6 +36,8 @@ class RewardFunction:
             normalize_rewards: Whether to normalize rewards
             max_drawdown_penalty: Maximum penalty for drawdowns
             drawdown_lookback: Number of steps to look back for drawdown calculation
+            latency_weight: Weight for latency penalty
+            impact_weight: Weight for market impact penalty
         """
         self.pnl_weight = pnl_weight
         self.spread_capture_weight = spread_capture_weight
@@ -48,6 +50,8 @@ class RewardFunction:
         self.clip_max = clip_max
         self.max_drawdown_penalty = max_drawdown_penalty
         self.drawdown_lookback = drawdown_lookback
+        self.latency_weight = latency_weight
+        self.impact_weight = impact_weight
         
         # Store historical data for tracking drawdowns, etc.
         self.reset()
@@ -69,6 +73,9 @@ class RewardFunction:
         mid_price: Optional[float] = None,
         order_type: str = "market",
         market_volatility: float = 0.0,
+        ms_since_order: Optional[float] = None,
+        depth_consumed: Optional[float] = None,
+        depth_total: Optional[float] = None,
         **kwargs
     ) -> float:
         """
@@ -84,6 +91,9 @@ class RewardFunction:
             mid_price: Current mid price
             order_type: Type of order (market/limit)
             market_volatility: Current market volatility
+            ms_since_order: Time since the order was placed (in milliseconds)
+            depth_consumed: Depth consumed by the order
+            depth_total: Total depth available
             
         Returns:
             float: Composite reward value
@@ -120,13 +130,28 @@ class RewardFunction:
             action_cost = self.action_cost
         reward_components["action_cost"] = -action_cost  # Negative as it's a cost
         
+        # 6. Latency penalty
+        latency_penalty = 0.0
+        if ms_since_order is not None:
+            latency_penalty = self.latency_weight * ms_since_order
+        reward_components["latency"] = -latency_penalty  # Negative as it's a penalty
+        
+        # 7. Market impact penalty
+        impact_penalty = 0.0
+        if depth_consumed is not None and depth_total is not None:
+            impact_pct = depth_consumed / max(1.0, depth_total)
+            impact_penalty = self.impact_weight * impact_pct
+        reward_components["impact"] = -impact_penalty  # Negative as it's a penalty
+        
         # Combine all components with their weights
         total_reward = (
             self.pnl_weight * pnl_reward +
             self.spread_capture_weight * spread_reward -
             self.inventory_risk_weight * inventory_penalty -
             self.drawdown_weight * drawdown_penalty -
-            action_cost
+            action_cost -
+            latency_penalty -
+            impact_penalty
         )
         
         # Store components for diagnostics
@@ -191,7 +216,7 @@ class RewardFunction:
         """Calculate penalty for holding large inventory positions."""
         # Simple quadratic penalty based on position size
         # This encourages the agent to keep a balanced book
-        return min(self.max_inventory_penalty, (position ** 2) * 0.01)
+        return min(self.max_inventory_penalty, (position ** 2) * 0.05)
     
     def _calculate_drawdown_penalty(self) -> float:
         """
@@ -232,7 +257,7 @@ class RewardFunction:
     def _normalize_reward(self, reward: float) -> float:
         """Normalize reward to a reasonable scale."""
         # Simple clipping for now, can be enhanced with more sophisticated normalization
-        return np.clip(reward, -10.0, 10.0)
+        return np.clip(reward, -5.0, 5.0)
     
     def get_reward_components(self) -> Dict[str, float]:
         """Return the individual reward components for debugging."""
