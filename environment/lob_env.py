@@ -4,7 +4,7 @@ from gymnasium import spaces
 import numpy as np
 from environment.state_builder import StateBuilder
 from environment.fills import FillsLedger
-from reward.reward import RewardFunction
+from reward.reward_GRPO import RewardGRPO
 from evaluation.logger import Logger
 
 DEFAULT_LOG_DIR = os.path.join(os.getcwd(), "training_logs")
@@ -25,7 +25,7 @@ class LOBEnv(gym.Env):
         inventory_limit=np.inf,
         hold_cost_coeff=0.0,
         trade_size=1,
-        reward_fn: RewardFunction = None,
+        reward_fn = None,
         log_path: str = None  # new: allow custom log path per env
     ):
         # Initialize StateBuilder
@@ -47,14 +47,13 @@ class LOBEnv(gym.Env):
         self.fills_ledger = FillsLedger()
 
         # Initialize RewardFunction
-        self.reward_fn = reward_fn or RewardFunction(
-            pnl_weight=1.0,
-            unrealized_weight=0.5,
+        self.reward_fn = reward_fn or RewardGRPO(
+            pnl_weight=1.5,
             inventory_risk_weight=self.hold_cost_coeff,
-            drawdown_weight=0.0,
-            action_cost=0.0,
-            normalize_rewards=False
+            drawdown_weight=0.05,
+            normalize_rewards=True
         )
+
         self.reward_fn.reset()
 
         # Logging setup
@@ -134,7 +133,15 @@ class LOBEnv(gym.Env):
             position=inventory,
             pnl_realized=pnl_realized,
             pnl_unrealized=pnl_unrealized,
-            spread=spread
+            spread=spread,
+            executed_price=price,
+            mid_price=mid_price,
+            order_type='limit' if action in [1, 2] else 'market',
+            ms_since_order=0.0,  # or real latency if available
+            depth_consumed=self.trade_size,
+            depth_total=obs[self.state_columns.index('depth_total')] if 'depth_total' in self.state_columns else 1.0,
+            market_signals=None,  # or pass actual dict later
+            done=done
         )
 
         # Info dict for diagnostics
