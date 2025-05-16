@@ -24,15 +24,15 @@ class RewardFunction:
 
     def __init__(
         self,
-        pnl_weight: float = 1.0,                # weight on realized PnL
+        pnl_weight: float = 2.0,                # weight on realized PnL
         unrealized_weight: float = 0.0,         # no reward for unrealized
         spread_capture_weight: float = 0.2,
-        inventory_risk_weight: float = 1.0,     # quadratic penalty multiplier
+        inventory_risk_weight: float = 1.5,     # quadratic penalty multiplier
         drawdown_weight: float = 0.05,
         action_cost: float = 0.01,
         holding_cost_weight: float = 0.02,
-        flatten_weight: float = 0.2,            # reward per share moved toward zero
-        terminal_inventory_cost: float = 2.0,   # per-share cost at done if not flat
+        flatten_weight: float = 0.1,            # reward per share moved toward zero
+        terminal_inventory_cost: float = 5.0,   # per-share cost at done if not flat
         normalize_rewards: bool = True,
         clip_min: float = -3.0,
         clip_max: float = 3.0,
@@ -43,6 +43,7 @@ class RewardFunction:
         **kwargs
     ):
         # PnL weights
+        print("test")
         self.pnl_weight = pnl_weight
         self.unrealized_weight = unrealized_weight
 
