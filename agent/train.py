@@ -1,51 +1,43 @@
 import os
-import copy
-from typing import Dict, Any, List
-import gymnasium as gym  # Use gymnasium for compatibility with SB3
+from typing import Any, Dict, Callable
+import gymnasium as gym
 from stable_baselines3.common.vec_env import DummyVecEnv
 from stable_baselines3.common.monitor import Monitor
-from stable_baselines3.common.callbacks import BaseCallback
 from sb3_contrib.ppo_recurrent import RecurrentPPO
 from agent.callbacks import EarlyStoppingCallback, CheckpointCallback
 from agent.policy import make_trading_lstm_policy
-# from stable_baselines3.common.callbacks import TQDMProgressBarManager
+
 
 def train_agent(
-    env: gym.Env,
+    env_fn: Callable[[], gym.Env],
     config: Dict[str, Any],
     log_dir: str = "./logs",
     save_path: str = "./models",
     verbose: int = 1
 ) -> RecurrentPPO:
     """
-    Train a PPO agent with LSTM policy on the given environment.
-    
+    Train a PPO agent with LSTM policy on vectorized environments.
+
     Args:
-        env: Gym environment to train on
-        config: Configuration dictionary with training parameters
-        log_dir: Directory to save logs
-        save_path: Directory to save models
-        verbose: Verbosity level (0: no output, 1: info, 2: debug)
-        
+        env_fn: Factory that returns a new Gym environment instance.
+        config: Training configuration parameters.
+        log_dir: Directory to save logs.
+        save_path: Directory to save models.
+        verbose: Verbosity level.
+
     Returns:
-        Trained PPO model
+        A trained RecurrentPPO model.
     """
-    # Create directories
+    # Create necessary directories
     for dir_path in [log_dir, save_path]:
         os.makedirs(dir_path, exist_ok=True)
-    
-    # Create safe environment factory function (do not deep copy to avoid copying non-pickleable object conflicts)
-    def make_env():
-        return Monitor(env)
-    
-    # Setup vectorized environment
+
+    # Vectorized environments: each worker gets a fresh instance
     n_envs = config.get("n_envs", 1)
-    train_env = DummyVecEnv([make_env for _ in range(n_envs)])
-    
-    # Setup callbacks
+    train_env = DummyVecEnv([lambda: Monitor(env_fn()) for _ in range(n_envs)])
+
+    # Set up callbacks
     callbacks = []
-    
-    # Add checkpoint saving
     if config.get("save_checkpoints", True):
         callbacks.append(
             CheckpointCallback(
@@ -55,8 +47,6 @@ def train_agent(
                 verbose=verbose
             )
         )
-    
-    # Add early stopping
     if config.get("early_stopping", False):
         callbacks.append(
             EarlyStoppingCallback(
@@ -66,12 +56,12 @@ def train_agent(
                 verbose=verbose
             )
         )
-    
-    # Determine policy to use - default or custom
+
+    # Choose policy
     use_custom_policy = config.get("use_custom_policy", False)
     policy = make_trading_lstm_policy() if use_custom_policy else "MlpLstmPolicy"
-    
-    # Initialize PPO model with selected policy
+
+    # Initialize PPO with LSTM policy
     model = RecurrentPPO(
         policy,
         train_env,
@@ -85,20 +75,20 @@ def train_agent(
         verbose=verbose
     )
 
-    # ProgressBarCallback
+    # Attach extra callbacks like progress bar
     extra_callbacks = config.get("extra_callbacks", [])
     all_callbacks = callbacks + extra_callbacks if callbacks or extra_callbacks else None
 
-    # Train the model
+    # Begin learning
     model.learn(
         total_timesteps=config.get("total_timesteps", 100000),
         callback=all_callbacks
     )
-    
+
     # Save final model
     final_model_path = os.path.join(save_path, "final_model")
     model.save(final_model_path)
     if verbose > 0:
         print(f"Model saved to {final_model_path}")
-        
+
     return model

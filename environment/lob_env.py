@@ -25,7 +25,8 @@ class LOBEnv(gym.Env):
         inventory_limit=np.inf,
         hold_cost_coeff=0.0,
         trade_size=1,
-        reward_fn: RewardFunction = None
+        reward_fn: RewardFunction = None,
+        log_path: str = None  # new: allow custom log path per env
     ):
         # Initialize StateBuilder
         if state_builder is not None:
@@ -56,13 +57,17 @@ class LOBEnv(gym.Env):
         )
         self.reward_fn.reset()
 
+        # Logging setup
         headers = [
             'episode_id','step_idx','timestamp','mid_price',
             'spread','depth1_bid','depth1_ask','volume_imbalance',
             'price_velocity','action','reward','pnl','inventory','done'
         ]
-        log_path = os.path.join(DEFAULT_LOG_DIR, "training_log.csv")
+        # Use provided log_path or default
+        if log_path is None:
+            log_path = os.path.join(DEFAULT_LOG_DIR, "training_log.csv")
         self.logger = Logger(log_path, headers=headers)
+
         # a small state‐variable to track episodes
         self.current_episode = 0
 
@@ -106,7 +111,6 @@ class LOBEnv(gym.Env):
         elif action == 2 and self._can_sell():
             price = obs[self.state_columns.index('bid_price')]
             self.fills_ledger.add_fill(ts, price, self.trade_size, 'sell')
-        # else: hold or invalid → no fill
 
         # Advance time pointer
         self.current_step += 1
@@ -197,7 +201,6 @@ class LOBEnv(gym.Env):
         inv = self.fills_ledger.get_inventory()
         pnl = self.fills_ledger.compute_realized_pnl()
         print(f"Step: {self.current_step}, Inventory: {inv}, Realized PnL: {pnl}")
-        # Use self.trade_history + self.state_builder.df to plot LOB + trades
 
     def seed(self, seed=None):
         np.random.seed(seed)
