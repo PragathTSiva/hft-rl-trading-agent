@@ -1,10 +1,11 @@
 import os
+import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 from sklearn.decomposition import PCA
 from sklearn.manifold import TSNE
 from sklearn.preprocessing import StandardScaler
-from cluster import (
+from evaluation.cluster import (
     cluster_strategy_rediscovery,
     cluster_novel_strategy,
     evaluate_risk_awareness,
@@ -65,39 +66,91 @@ def plot_action_frequency(log_df):
     plt.title('Action Frequency Distribution')
     plt.show()
 
-def plot_cluster_scatter(log_df, method, **kwargs):
+def plot_cluster_scatter(
+        log_df,
+        hidden_array,
+        method,
+        pca_components=3,
+        tsne_components=2,
+        min_samples=20, 
+        min_cluster_size=50, 
+        **kwargs):
     """
     plot the cluster scatter plot
     method: 'rediscovery' or 'novel'
     """
     if method == "rediscovery":
-        feat_cols = [c for c in log_df.columns if c.startswith("hidden_state_")]
-        feat_cols += ["step_idx", "inventory", "spread", "volume_imbalance"]
-        X = log_df[feat_cols].fillna(0).values
-        X = StandardScaler().fit_transform(X)
+        feat_cols = [
+            "step_idx",
+            "inventory",
+            "spread",
+            "volume_imbalance",
+            "price_velocity",
+            "reward",
+            "pnl",
+        ]
+        X_core = log_df[feat_cols].fillna(0).values
+        X_core = StandardScaler().fit_transform(X_core)
 
-        Xr = PCA(n_components=2, random_state=0).fit_transform(X)
-        labels = cluster_strategy_rediscovery(log_df, **kwargs)
+        hidden_pca = PCA(
+            n_components=min(pca_components, hidden_array.shape[1]),
+            random_state=0
+        )
+        H = hidden_pca.fit_transform(hidden_array)
+
+        X_combined = np.hstack([X_core, H])
+        emb = PCA(n_components=2, random_state=0).fit_transform(X_combined)
+
+        labels = cluster_strategy_rediscovery(
+            log_df,
+            hidden_array,
+            pca_components=pca_components,
+            min_samples=min_samples,
+            min_cluster_size=min_cluster_size,
+        )
+
     else:
-        feat_cols = [c for c in log_df.columns if c.startswith("hidden_state_")]
-        feat_cols += ["reward", "spread", "volume_imbalance"]
-        X = log_df[feat_cols].fillna(0).values
-        X = StandardScaler().fit_transform(X)
+        feat_cols = ["reward", "spread", "volume_imbalance"]
+        X_base = log_df[feat_cols].fillna(0).values
+        X_base = StandardScaler().fit_transform(X_base)
 
-        Xr = TSNE(n_components=2, random_state=0).fit_transform(X)
-        labels = cluster_novel_strategy(log_df, **kwargs)
-    
-    emb_df = pd.DataFrame(Xr, columns=["emb1", "emb2"])
+        hidden_pca = PCA(
+            n_components=min(tsne_components, hidden_array.shape[1]),
+            random_state=0
+        )
+        H = hidden_pca.fit_transform(hidden_array)
+
+        X_combined = np.hstack([X_base, H])
+        emb = TSNE(n_components=2, random_state=0).fit_transform(X_combined)
+
+        labels = cluster_novel_strategy(
+            log_df,
+            hidden_array,
+            tsne_components=tsne_components,
+            min_samples=min_samples,
+            min_cluster_size=min_cluster_size,
+        )
+
+    emb_df = pd.DataFrame(emb, columns=["emb1", "emb2"])
     emb_df["cluster"] = labels
-    
-    plt.figure()
+
+    plt.figure(figsize=(6, 5))
     for cluster in sorted(emb_df["cluster"].unique()):
-        cluster_data = emb_df[emb_df["cluster"] == cluster]
-        plt.scatter(cluster_data["emb1"], cluster_data["emb2"], label=f'Cluster {cluster}', alpha=0.5)
+        subset = emb_df[emb_df["cluster"] == cluster]
+        name = "Noise" if cluster == -1 else f"Cluster {cluster}"
+        plt.scatter(
+            subset["emb1"],
+            subset["emb2"],
+            label=name,
+            alpha=0.6,
+            s=20
+        )
+
     plt.xlabel("emb1")
     plt.ylabel("emb2")
-    plt.title(f'Cluster Scatter ({method})')
-    plt.colorbar(label='Cluster Label')
+    plt.title(f"Cluster Scatter ({method})")
+    plt.legend(bbox_to_anchor=(1.05, 1), loc="upper left")
+    plt.tight_layout()
     plt.show()
 
 def plot_inventory(log_df):
@@ -172,8 +225,6 @@ if __name__ == "__main__":
     # plot_action_frequency(log_df)
 
     # labels = cluster_strategy_rediscovery(log_df)
-
-    # plot_cluster_scatter(log_df, "rediscovery")
 
     # plot_inventory(log_df)
 
