@@ -9,7 +9,7 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.cluster import KMeans
 from scipy.stats import ttest_1samp
 
-def cluster_strategy_rediscovery(df, pca_components=3, min_samples=10, min_cluster_size=50):
+def cluster_strategy_rediscovery(df, hidden_array, pca_components=3, min_samples=20, min_cluster_size=50):
     """
     PCA + HDBSCAN clustering for strategy rediscovery
 
@@ -30,6 +30,11 @@ def cluster_strategy_rediscovery(df, pca_components=3, min_samples=10, min_clust
 
     df = df.copy()
 
+    if 'episode_id' not in df.columns:
+        df['episode_id'] = 0
+      
+    df['action'] = pd.to_numeric(df['action'], errors='coerce').fillna(0).astype(int)
+
     # normalized timestamp from step_idx
     df["step_idx_norm"] = df["step_idx"] / df["step_idx"].max()
 
@@ -41,7 +46,10 @@ def cluster_strategy_rediscovery(df, pca_components=3, min_samples=10, min_clust
     df["dir_correct"] = df["dir_correct"].astype(int)
 
     # can distinguish between strategies that trade continuously vs. those that trade more infrequently
-    df["trade_count"] = df.groupby("episode_id")["action"].cumsum()
+    if 'episode_id' in df.columns and df['episode_id'].nunique() > 1:
+        df['trade_count'] = df.groupby('episode_id')['action'].cumsum()
+    else:
+        df['trade_count'] = df['action'].cumsum()
     df["churn"] = df["trade_count"].diff().fillna(0)
 
     # smooths out price velocity to reduce noise
@@ -62,7 +70,17 @@ def cluster_strategy_rediscovery(df, pca_components=3, min_samples=10, min_clust
 
     X = StandardScaler().fit_transform(df[feat_cols].fillna(0))
     pca = PCA(n_components=pca_components, random_state=0)
-    Xr = pca.fit_transform(X)
+
+    if hidden_array.shape[0] != X.shape[0]:
+        raise ValueError("hidden_array must have same number of rows as df")
+    # Optionally reduce hidden dim with PCA to avoid extremely large dims
+    hidden_pca = PCA(n_components=min(pca_components, hidden_array.shape[1]), random_state=0)
+    H = hidden_pca.fit_transform(hidden_array)
+
+    X_combined = np.hstack([X, H])
+
+    pca = PCA(n_components=pca_components, random_state=0)
+    Xr = pca.fit_transform(X_combined)
 
     # clusterer = DBSCAN(eps=dbscan_eps, min_samples=dbscan_min_samples)
     # clusterer = KMeans(n_clusters=2, random_state=0)
@@ -70,7 +88,7 @@ def cluster_strategy_rediscovery(df, pca_components=3, min_samples=10, min_clust
     labels = clusterer.fit_predict(Xr)
     return labels
 
-def cluster_novel_strategy(df, tsne_components=2, min_samples=10, min_cluster_size=50):
+def cluster_novel_strategy(df, hidden_array, tsne_components=2, min_samples=10, min_cluster_size=50):
     """
     t-SNE + DBSCAN clustering for novel strategy discovery
 
@@ -85,14 +103,25 @@ def cluster_novel_strategy(df, tsne_components=2, min_samples=10, min_cluster_si
     returns array of cluster labels
     """
 
-    feat_cols = ["reward", "spread", "volume_imbalance"]
-    X = df[feat_cols].fillna(0).values
-    X = StandardScaler().fit_transform(X)
+    feat_cols = ['reward', 'spread', 'volume_imbalance']
+    X_base = StandardScaler().fit_transform(df[feat_cols].fillna(0).values)
 
-    tsne = TSNE(n_components=tsne_components, init="random", random_state=0)
-    Xr = tsne.fit_transform(X)
+    hidden_pca = PCA(n_components=min(tsne_components, hidden_array.shape[1]), random_state=0)
+    H = hidden_pca.fit_transform(hidden_array)
 
-    clusterer = hdbscan.HDBSCAN(min_samples=min_samples, min_cluster_size=min_cluster_size, metric="euclidean", cluster_selection_method="eom")
+    X_combined = np.hstack([X_base, H])
+
+    # t-SNE embedding
+    tsne = TSNE(n_components=tsne_components, init='random', random_state=0)
+    Xr = tsne.fit_transform(X_combined)
+
+    # HDBSCAN clustering
+    clusterer = hdbscan.HDBSCAN(
+        min_samples=min_samples,
+        min_cluster_size=min_cluster_size,
+        metric='euclidean',
+        cluster_selection_method='eom'
+    )
     labels = clusterer.fit_predict(Xr)
 
     return labels
