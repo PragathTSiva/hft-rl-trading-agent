@@ -16,7 +16,8 @@ def evaluate(features_path: str,
              metrics_out: str = "metrics.json",
              logs_out: str = "step_logs.csv",
              states_out: str = "hidden_states.npy",
-             deterministic: bool = True) -> pd.DataFrame:
+             deterministic: bool = True,
+             max_eval_steps: int = None) -> pd.DataFrame:
     """
     Run one evaluation episode with a trained PPO agent against LOBEnv,
     aggregate per-step data (including hidden states), summary metrics,
@@ -37,7 +38,10 @@ def evaluate(features_path: str,
     # 3) Reset environment
     obs, _ = env.reset()
     total_steps = getattr(env, 'max_steps', None)
-    eval_steps = int(min(total_steps, max_eval_steps))
+    if max_eval_steps == None:
+        eval_steps = total_steps
+    else:
+        eval_steps = int(min(total_steps, max_eval_steps))
     pbar = tqdm(total=eval_steps, desc="Evaluating", unit="step")
 
     done = False
