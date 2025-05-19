@@ -64,10 +64,8 @@ def plot_action_frequency(log_df):
         4: 'cancel'
     }
     df = log_df.copy()
-    # Ensure action is scalar int
     df['action'] = pd.to_numeric(df['action'], errors='coerce').fillna(0).astype(int)
 
-    # Count frequencies, then reindex to include all action types
     action_freq = df['action'].value_counts().sort_index()
     all_actions = list(action_map.keys())
     counts = [action_freq.get(a, 0) for a in all_actions]
