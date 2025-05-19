@@ -16,7 +16,10 @@ def plot_reward_per_episode(log_df):
     """
     plot the reward per episode
     """
-    totals = log_df.groupby('episode_id')['reward'].sum()
+    df = log_df.copy()
+    if 'episode_id' not in df.columns:
+        df['episode_id'] = 0
+    totals = df.groupby('episode_id')['reward'].sum()
     plt.figure()
     plt.plot(totals.index, totals.values)
     plt.xlabel('Episode')
@@ -29,6 +32,9 @@ def plot_pnl_over_time(log_df):
     """
     plot the pnl over time
     """
+    df = log_df.copy()
+    if 'episode_id' not in df.columns:
+        df['episode_id'] = 0
     plt.figure()
     groups = log_df.groupby('episode_id')
     for ep, g in groups:
@@ -57,10 +63,18 @@ def plot_action_frequency(log_df):
         3: 'quote',
         4: 'cancel'
     }
-    action_freq = log_df['action'].value_counts().sort_index()
+    df = log_df.copy()
+    # Ensure action is scalar int
+    df['action'] = pd.to_numeric(df['action'], errors='coerce').fillna(0).astype(int)
+
+    # Count frequencies, then reindex to include all action types
+    action_freq = df['action'].value_counts().sort_index()
+    all_actions = list(action_map.keys())
+    counts = [action_freq.get(a, 0) for a in all_actions]
+    tick_labels = [action_map[a] for a in all_actions]
+
     plt.figure()
-    # plt.bar(action_freq.index.astype(str), action_freq.values)
-    plt.bar(action_freq.index.astype(str), action_freq.values, tick_label=[action_map[i] for i in action_freq.index])
+    plt.bar(all_actions, counts, tick_label=tick_labels)
     plt.xlabel('Action')
     plt.ylabel('Count')
     plt.title('Action Frequency Distribution')
@@ -157,6 +171,9 @@ def plot_inventory(log_df):
     """
     plot the inventory over time
     """
+    df = log_df.copy()
+    if 'episode_id' not in df.columns:
+        df['episode_id'] = 0
     plt.figure()
     for ep, g in log_df.groupby('episode_id'):
         plt.plot(g['step_idx'], g['inventory'], label=f'Episode {ep}')
