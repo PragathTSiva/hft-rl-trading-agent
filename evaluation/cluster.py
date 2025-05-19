@@ -210,7 +210,10 @@ def evaluate_profitability(df):
 
     profit_df = pd.concat([end_pnl, avg_reward, trade_freq], axis=1)
 
-    profit_df["profit_quantile"] = pd.qcut(profit_df["end_pnl"], q=2, labels=['low', 'high'])
+    try:
+        profit_df["profit_quantile"] = pd.qcut(profit_df["end_pnl"], q=2, labels=['low', 'high'], duplicates='drop')
+    except ValueError:
+        profit_df["profit_quantile"] = 'low'
 
     t_stat, p_val = ttest_1samp(profit_df["end_pnl"], popmean=0.0)
 
