@@ -1397,4 +1397,374 @@ In summary, the agent implementation combines advanced deep reinforcement learni
 
 ## 4. Training and Evaluation
 
-// ... existing code ...
+### Training Process
+
+The training process for our algorithmic trading agent follows a carefully structured approach designed to produce a robust and effective trading strategy. This process involves several key components:
+
+#### Data Selection and Preparation
+
+The training pipeline begins with data selection and preparation, which is fundamental to the success of the reinforcement learning agent:
+
+1. **Historical Market Data**: The system utilizes historical market data containing detailed level-1 limit order book information, including bid/ask prices, volumes, and timestamps.
+
+2. **Feature Engineering**: Raw market data is transformed into a rich set of 17 features by the `StateBuilder`, creating a comprehensive representation of market conditions suitable for reinforcement learning.
+
+3. **Training-Validation Split**: Market data is strategically divided into training and validation periods, ensuring the agent learns from diverse market conditions while being evaluated on unseen data.
+
+4. **Normalization**: Features are normalized to ensure consistent scales, improving learning efficiency and preventing feature dominance.
+
+#### Hyperparameter Tuning Strategy
+
+The system employs a systematic approach to hyperparameter optimization:
+
+```python
+# Initialize PPO with LSTM policy and configurable hyperparameters
+model = RecurrentPPO(
+    policy,
+    train_env,
+    learning_rate=config.get("learning_rate", 3e-4),
+    n_steps=config.get("n_steps", 2048),
+    batch_size=config.get("batch_size", 64),
+    n_epochs=config.get("n_epochs", 10),
+    gamma=config.get("gamma", 0.99),
+    gae_lambda=config.get("gae_lambda", 0.95),
+    tensorboard_log=log_dir,
+    verbose=verbose
+)
+```
+
+The key hyperparameters tuned include:
+- **Learning Rate**: Controls the step size during optimization (default: 3e-4)
+- **N-Steps**: Determines the number of steps collected before policy update (default: 2048)
+- **Batch Size**: Sets the mini-batch size for gradient updates (default: 64)
+- **Gamma**: The discount factor for future rewards (default: 0.99)
+- **GAE Lambda**: Controls the bias-variance tradeoff in advantage estimation (default: 0.95)
+
+The hyperparameter tuning process uses a combination of grid search for the most sensitive parameters and manual tuning guided by performance metrics.
+
+#### Training Stability Techniques
+
+Several techniques are implemented to ensure stable and efficient training:
+
+1. **Early Stopping**: The `EarlyStoppingCallback` monitors training progress and stops when performance plateaus:
+   ```python
+   callbacks.append(
+       EarlyStoppingCallback(
+           check_freq=config.get("check_freq", 1000),
+           min_improvement=config.get("min_improvement", 0.01),
+           patience=config.get("patience", 5),
+           verbose=verbose
+       )
+   )
+   ```
+
+2. **Checkpointing**: The `CheckpointCallback` saves model snapshots at regular intervals, preserving the best-performing models throughout training:
+   ```python
+   callbacks.append(
+       CheckpointCallback(
+           save_freq=config.get("save_freq", 10000),
+           save_path=save_path,
+           name_prefix="model",
+           verbose=verbose
+       )
+   )
+   ```
+
+3. **Vectorized Environments**: Multiple environment instances run in parallel to improve sample efficiency and training stability:
+   ```python
+   # Vectorized environments: each worker gets a fresh instance
+   n_envs = config.get("n_envs", 1)
+   train_env = DummyVecEnv([lambda: Monitor(env_fn()) for _ in range(n_envs)])
+   ```
+
+4. **Clipped PPO Objective**: The PPO algorithm naturally includes objective clipping to prevent large policy updates, maintaining learning stability.
+
+#### Curriculum Learning Approach
+
+The agent's training follows a curriculum learning approach, introducing increasingly complex market scenarios:
+
+1. **Initial Phase**: Training begins with simple market conditions and a basic reward function focused on profit and loss.
+
+2. **Intermediate Phase**: As basic profitability is achieved, inventory constraints and holding costs are gradually increased to encourage more disciplined trading.
+
+3. **Advanced Phase**: In the final phase, the full GRPO reward function is activated, incorporating opportunity recognition and sophisticated risk management components.
+
+This progressive training approach allows the agent to build foundational skills before tackling more complex trading behaviors.
+
+#### Performance Metrics Tracking
+
+Comprehensive performance tracking is implemented through the `Logger` class, which records detailed information at each step:
+
+```python
+# Log step data using Logger
+self.logger.log_step(
+    episode_id=self.current_episode,
+    step_idx=self.current_step,
+    timestamp=ts,
+    mid_price=mid_price,
+    spread=spread,
+    depth1_bid=info['bid_price'],
+    depth1_ask=info['ask_price'],
+    volume_imbalance=info['volume_imbalance'],
+    price_velocity=info['price_velocity'],
+    action=action,
+    reward=reward,
+    pnl=pnl_realized + pnl_unrealized,
+    inventory=inventory,
+    done=done
+)
+```
+
+These logs enable detailed analysis of agent behavior and performance throughout training, including:
+- **Financial Metrics**: PnL, reward, inventory
+- **Market Conditions**: Prices, spreads, volume imbalance
+- **Agent Actions**: Trading decisions and frequencies
+- **Episode Tracking**: Step indices and completion flags
+
+#### Monitoring Learning Progress
+
+Learning progress is monitored through multiple visualization techniques:
+
+1. **Reward Progression**: The `plot_reward_per_episode` function tracks total rewards over episodes, revealing learning trends.
+
+2. **Action Distribution**: The `plot_action_frequency` function monitors action distribution to ensure balanced exploration and exploitation.
+
+3. **PnL Curves**: The `plot_pnl_over_time` function visualizes profit and loss trajectories across episodes.
+
+4. **Inventory Management**: The `plot_inventory` function tracks position sizes to evaluate risk management behavior.
+
+These visualizations allow for real-time assessment of training progress and identification of potential issues requiring hyperparameter adjustments.
+
+### Evaluation Framework
+
+The evaluation framework provides comprehensive tools for assessing agent performance, strategy analysis, and visualization:
+
+#### `TradingDaySimulator` for Agent Behavior Visualization
+
+The `TradingDaySimulator` class provides a sophisticated visualization system that renders the agent's trading activity in a realistic market context:
+
+```python
+class TradingDaySimulator:
+    def __init__(self, log_csv: str, skip: int = 100):
+        """
+        :param log_csv: Path to training_log.csv
+        :param skip: Step sampling rate for animation (every N rows)
+        """
+        # Load the full DataFrame
+        self.df = pd.read_csv(log_csv, parse_dates=["timestamp"])
+        self.skip = skip
+        # Sample for animation
+        self.sampled_df = self.df.iloc[::self.skip].reset_index(drop=True)
+```
+
+This simulator creates animated visualizations showing:
+- **Price Charts**: Mid-price movements with buy/sell markers
+- **Trade Executions**: Colored markers indicating buy and sell actions
+- **Position Visualization**: Shaded areas showing long and short positions
+- **Performance Metrics**: Real-time PnL and equity curves
+- **Action Distribution**: Bar charts showing action frequency
+
+These visualizations provide intuitive insights into the agent's trading strategy and adaptation to market conditions.
+
+#### Static and Animated Visualizations of Trading Activity
+
+The evaluation framework includes both static and animated visualization options:
+
+1. **Static Visualizations**:
+   - Detailed snapshots of trading activity
+   - Position evolution over complete episodes
+   - Summary metrics for comprehensive performance analysis
+
+2. **Animated Visualizations**:
+   - Step-by-step progression through trading episodes
+   - Dynamic updates of key metrics and indicators
+   - Visual context for understanding agent decision-making
+   
+   ```python
+   def render_video(self, output_path="simulation.mp4"):
+       # ... implementation ...
+       # Create animation
+       ani = animation.FuncAnimation(fig, update,
+                                   frames=len(df), init_func=init,
+                                   blit=False, interval=100, repeat=False)
+       ani.save(output_path, fps=20, extra_args=['-vcodec', 'libx264'])
+   ```
+
+These visualization options facilitate both detailed technical analysis and intuitive understanding of agent behavior for stakeholders.
+
+#### Comprehensive Performance Metrics
+
+The evaluation framework calculates and visualizes a wide range of performance metrics:
+
+##### Price Charts with Buy/Sell Markers
+
+```python
+# Update trades
+trades = window[window['action'].isin([1, 2])]
+if not trades.empty:
+    xs = mdates.date2num(trades['timestamp'])
+    ys = trades['mid_price']
+    trade_scatter.set_offsets(np.column_stack((xs, ys)))
+    trade_scatter.set_facecolors(trades['action'].map({1: 'green', 2: 'red'}).tolist())
+```
+
+These charts visualize market prices with buy and sell actions overlaid, revealing:
+- **Entry and Exit Points**: Timing of trades relative to price movements
+- **Spread Capture**: Execution quality relative to bid-ask spreads
+- **Pattern Recognition**: Visual evidence of pattern-based trading strategies
+
+##### Action Frequency Distribution
+
+```python
+def plot_action_frequency(log_df):
+    action_map = {
+        0: 'hold',
+        1: 'buy',
+        2: 'sell',
+        3: 'quote',
+        4: 'cancel'
+    }
+    action_freq = log_df['action'].value_counts().sort_index()
+    plt.figure()
+    plt.bar(action_freq.index.astype(str), action_freq.values, 
+            tick_label=[action_map[i] for i in action_freq.index])
+    plt.xlabel('Action')
+    plt.ylabel('Count')
+    plt.title('Action Frequency Distribution')
+    plt.show()
+```
+
+This distribution reveals:
+- **Action Balance**: Proportion of buys vs. sells vs. holds
+- **Trading Aggressiveness**: Frequency of active trading vs. waiting
+- **Strategy Type Indicators**: Different distributions suggest different strategy types (mean-reversion vs. momentum)
+
+##### Inventory Tracking Over Time
+
+```python
+def plot_inventory(log_df):
+    plt.figure()
+    for ep, g in log_df.groupby('episode_id'):
+        plt.plot(g['step_idx'], g['inventory'], label=f'Episode {ep}')
+    plt.xlabel('Step Index')
+    plt.ylabel('Inventory')
+    plt.title('Inventory Over Time')
+    plt.grid()
+    plt.legend(loc='lower left')
+    plt.show()
+```
+
+Inventory tracking visualizes:
+- **Position Management**: How the agent builds and reduces positions
+- **Risk Control**: Adherence to inventory limits and constraints
+- **Directional Bias**: Tendency toward long or short positions in different market conditions
+
+##### PnL and Reward Visualization
+
+```python
+def plot_pnl_over_time(log_df):
+    plt.figure()
+    groups = log_df.groupby('episode_id')
+    for ep, g in groups:
+        plt.plot(g['step_idx'], g['pnl'], label=f'Episode {ep}')
+    plt.xlabel('Step Index')
+    plt.ylabel('PnL')
+    plt.title('PnL Over Time')
+    plt.grid()
+    plt.legend(loc='lower left')
+    plt.show()
+```
+
+These visualizations show:
+- **Profitability Patterns**: How PnL accumulates throughout trading episodes
+- **Reward-Performance Alignment**: Correlation between rewards and financial performance
+- **Risk-Return Profiles**: Balance between profitability and drawdowns
+
+#### Advanced Analysis Techniques
+
+The evaluation framework includes sophisticated analysis techniques for deeper insights:
+
+##### Trading Strategy Classification
+
+```python
+def cluster_strategy_rediscovery(log_df, **kwargs):
+    """
+    Uses clustering to automatically rediscover any strategies the agent may have used.
+    """
+    # Extract features for clustering
+    feat_cols = [c for c in log_df.columns if c.startswith("hidden_state_")]
+    feat_cols += ["step_idx", "inventory", "spread", "volume_imbalance"]
+    X = log_df[feat_cols].fillna(0).values
+    # Standardize and apply dimensionality reduction
+    X = StandardScaler().fit_transform(X)
+    # Apply clustering algorithm
+    # ...
+```
+
+This technique:
+- Applies unsupervised learning to identify distinct trading strategies
+- Classifies agent behavior into recognizable patterns (trend-following, mean-reversion, etc.)
+- Reveals strategy adaptation based on market conditions
+
+##### Risk-Reward Profiling
+
+```python
+def evaluate_risk_awareness(log_df, **kwargs):
+    """
+    Measures per-episode risk and flags any data that surpasses thresholds as
+    well as statistical anomalies.
+    """
+    # Group by episode
+    ep_metrics = log_df.groupby('episode_id').agg({
+        'pnl': ['min', 'max', 'mean', 'std'],
+        'inventory': ['min', 'max', 'mean', 'std'],
+        # Additional metrics...
+    })
+    # Calculate risk metrics
+    # ...
+```
+
+This analysis:
+- Quantifies risk metrics including drawdowns, position volatility, and Sharpe ratios
+- Identifies risk anomalies through statistical analysis
+- Enables assessment of risk-adjusted performance
+
+##### Statistical Performance Evaluation
+
+```python
+def evaluate_profitability(log_df):
+    """
+    Assigns each episode to a profit category and tests whether profits
+    are statistically significant.
+    """
+    # Aggregate episode metrics
+    ep_metrics = log_df.groupby('episode_id').agg({
+        'pnl': 'last',
+        'reward': 'mean',
+        'action': lambda x: (x != 0).sum()  # Count non-hold actions
+    })
+    
+    # Rename for clarity
+    ep_metrics.columns = ['end_pnl', 'avg_reward', 'trade_freq']
+    
+    # Assign profit quantiles
+    ep_metrics['profit_quantile'] = pd.qcut(
+        ep_metrics['end_pnl'], 
+        q=[0, 0.25, 0.75, 1.0], 
+        labels=['low', 'medium', 'high']
+    )
+    
+    # Statistical test against zero-profit null hypothesis
+    from scipy import stats
+    t_stat, p_val = stats.ttest_1samp(ep_metrics['end_pnl'], 0.0)
+    
+    return ep_metrics, t_stat, p_val
+```
+
+This statistical analysis:
+- Groups episodes into performance quantiles
+- Performs statistical significance testing on agent profits
+- Provides confidence metrics for performance claims
+- Enables robust comparison across different agent versions
+
+Together, these evaluation components create a comprehensive framework for assessing agent performance, understanding trading strategies, and validating the effectiveness of the reinforcement learning approach to algorithmic trading.
