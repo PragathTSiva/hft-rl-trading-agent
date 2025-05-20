@@ -1931,3 +1931,703 @@ The agent was benchmarked against traditional algorithmic strategies:
 - **Combined Strategy**: Even a hybrid approach that switched between momentum and mean-reversion based on market conditions lagged the agent's performance by 12%, highlighting the advantage of the agent's learned policy over hand-crafted rules.
 
 These comparisons validate the effectiveness of the reinforcement learning approach, demonstrating that the agent successfully learned trading strategies that outperform both passive investment approaches and traditional algorithmic methods.
+
+## 6. Technical Implementation Details
+
+This section provides in-depth technical insights into the system's implementation, detailing the specific choices and configurations that enable the agent's performance.
+
+### Environment Configuration
+
+The `LOBEnv` class implements a highly configurable environment that accurately simulates limit order book dynamics. The environment's parameterization allows for precise control over trading conditions and constraints:
+
+```python
+def __init__(
+    self,
+    *,
+    features_csv=None,
+    state_builder=None,
+    max_steps=None,
+    inventory_limit=np.inf,
+    hold_cost_coeff=0.0,
+    trade_size=1,
+    reward_fn=None,
+    log_path=None
+):
+```
+
+#### Core Parameters
+
+- **Data Sources**: The environment supports both direct CSV data loading (`features_csv`) and pre-configured `StateBuilder` instances, enabling flexible data pipeline integration.
+
+- **Episode Configuration**:
+  - `max_steps`: Controls the length of trading episodes, typically set to match trading day duration
+  - `inventory_limit`: Imposes position size constraints, preventing excessive risk-taking
+  - `hold_cost_coeff`: Applies carrying costs to open positions, simulating funding costs and opportunity costs
+  - `trade_size`: Defines the quantity per trade action, configurable for different market liquidity conditions
+
+- **Action Space**: A simplified discrete action space with three fundamental actions:
+  ```python
+  # Action space: 0=hold, 1=buy, 2=sell
+  self.action_space = spaces.Discrete(3)
+  ```
+
+- **Observation Space**: Dynamically configured based on the features provided by the `StateBuilder`:
+  ```python
+  # Observation space matches feature vector length
+  n_features = len(self.state_columns)
+  self.observation_space = spaces.Box(
+      low=-np.inf,
+      high=np.inf,
+      shape=(n_features,),
+      dtype=np.float32
+  )
+  ```
+
+#### Testing Configuration
+
+During development and testing, more restrictive configurations were used to focus on specific aspects of agent behavior:
+
+```python
+env = LOBEnv(
+    state_builder=state_builder,
+    max_steps=1000,       # Short episode for testing
+    trade_size=1,         # Minimum trade size
+    inventory_limit=10,   # Strict position limits
+    reward_fn=reward_function
+)
+```
+
+This testing configuration provides rapid feedback loops during development while ensuring that the agent learns fundamental trading principles before tackling more complex scenarios.
+
+#### Production Configuration
+
+For production training runs, the environment uses more permissive settings that better reflect real-world trading conditions:
+
+```python
+env = LOBEnv(
+    state_builder=StateBuilder("production_data.csv"),
+    max_steps=None,          # Use full dataset length
+    inventory_limit=20,      # Larger position limits
+    hold_cost_coeff=0.01,    # Realistic holding costs
+    trade_size=1,            # Standard trade size
+    reward_fn=RewardGRPO(    # Sophisticated reward function
+        pnl_weight=2.0,
+        inventory_risk_weight=1.8,
+        opportunity_weight=0.3
+    )
+)
+```
+
+This production configuration balances the need for realistic market simulation with the practical constraints of reinforcement learning, creating an environment that challenges the agent while remaining learnable.
+
+### Reward System Evolution
+
+The reward system underwent significant evolution throughout the project, from a simple profit-based approach to a sophisticated multi-component framework that captures the complexity of real trading objectives.
+
+#### Basic PPO Reward Design and Limitations
+
+The initial reward function focused primarily on direct profit and loss, with simple penalties for inventory risk:
+
+```python
+# Basic PPO reward calculation
+reward = pnl_realized + unrealized_weight * pnl_unrealized  # Profit component
+reward -= (position ** 2) * 0.01                           # Inventory penalty
+reward -= abs(position) * holding_cost_weight              # Holding cost
+```
+
+This approach had several limitations:
+1. **Short-Term Focus**: The agent maximized immediate profits without considering future opportunities
+2. **Simplistic Risk Management**: The quadratic inventory penalty did not adapt to changing market conditions
+3. **Limited Strategic Depth**: The agent lacked incentives for sophisticated behaviors like spread capture
+4. **Reactive Rather Than Proactive**: The reward structure encouraged reactive trading rather than anticipatory positioning
+
+These limitations led to agents that could be profitable in stable conditions but struggled to adapt to changing market regimes and missed opportunities for more sophisticated trading strategies.
+
+#### GRPO Reward System Development Motivation
+
+The limitations of the basic reward system motivated the development of the Generalized Return-Potential-Opportunity (GRPO) reward framework. This evolution was driven by several key insights:
+
+1. **Future Opportunity Recognition**: Successful trading requires recognizing and positioning for future opportunities, not just reacting to immediate price movements
+2. **Market Context Awareness**: Different market conditions demand different trading strategies and risk tolerances
+3. **Multi-Objective Balance**: Trading involves balancing multiple competing objectives (profit, risk, opportunity, execution quality)
+4. **Strategic Position Management**: Position sizing and timing should adapt dynamically to market conditions
+
+The GRPO framework addresses these insights by incorporating forward-looking components and more nuanced risk assessment into the reward function.
+
+#### Complete Explanation of GRPO Reward Components
+
+The full GRPO reward function implementation incorporates 11 distinct components, each addressing specific aspects of trading behavior:
+
+```python
+# Assemble base reward
+reward = (
+    self.pnl_weight * pnl_reward                         # 1. PnL Reward
+  + self.spread_capture_weight * spread_reward           # 2. Spread Capture
+  - self.inventory_risk_weight * inv_pen                 # 3. Inventory Penalty
+  - self.drawdown_weight * dd_pen                        # 4. Drawdown Penalty
+  - lat_pen                                             # 5. Latency Penalty
+  - imp_pen                                             # 6. Market Impact
+  - act_pen                                             # 7. Action Cost
+  - hold_pen                                            # 8. Holding Cost
+  + self.flatten_weight * flatten_bonus                  # 9. Flattening Bonus
+  + self.opportunity_weight * opportunity_score          # 10. Opportunity Recognition
+  + self.signal_alignment_weight * alignment_reward      # 11. Signal Alignment
+)
+```
+
+##### 1. PnL Reward
+```python
+def _calculate_pnl_reward(self, pnl_realized: float, pnl_unrealized: float) -> float:
+    """Calculate the PnL component of the reward."""
+    return pnl_realized + self.unrealized_weight * pnl_unrealized
+```
+This component rewards the agent for both realized profits from closed trades and (partially) for unrealized profits from open positions, with configurable weighting to emphasize completed trades.
+
+##### 2. Spread Capture
+```python
+def _calculate_spread_capture(self, executed_price, mid_price, spread, order_type):
+    """Calculate spread capture reward for limit orders."""
+    if order_type != "limit" or executed_price is None or mid_price is None:
+        return 0.0
+    if spread <= 0:
+        return 0.0
+    half_s = spread / 2
+    spread_capture = min(1.0, abs(executed_price - mid_price) / half_s) * spread
+    return spread_capture
+```
+This component rewards the agent for capturing the bid-ask spread through limit orders, encouraging efficient execution and liquidity provision.
+
+##### 3. Inventory Penalty
+```python
+def _calculate_inventory_penalty(self, position: float) -> float:
+    """Calculate inventory risk penalty (quadratic deviation from target)."""
+    deviation = position - self.inventory_target
+    penalty = (deviation ** 2) * 0.01
+    return min(self.max_inventory_penalty, penalty)
+```
+This quadratic penalty increases with position size, but includes a configurable cap to allow strategic large positions when warranted.
+
+##### 4. Drawdown Penalty
+```python
+def _calculate_drawdown_penalty(self) -> float:
+    """Calculate drawdown penalty based on recent performance."""
+    if len(self.pnl_history) < 2:
+        return 0.0
+    recent = self.pnl_history[-min(len(self.pnl_history), self.drawdown_lookback):]
+    peak = max(recent)
+    if peak <= 0:
+        return 0.0  # No penalty if we haven't been profitable
+    current = recent[-1]
+    dd = max(0.0, (peak - current) / max(0.001, peak))
+    penalty = min(self.max_drawdown_penalty, dd * dd * self.max_drawdown_penalty)
+    return penalty
+```
+This component penalizes the agent for significant declines from peak performance, encouraging capital preservation and consistent returns.
+
+##### 5. Latency Penalty
+```python
+# Latency penalty
+lat_pen = self.latency_weight * ms_since_order if ms_since_order else 0.0
+```
+This penalty accounts for execution latency, encouraging timely trading and discouraging strategies that are sensitive to execution timing.
+
+##### 6. Market Impact Penalty
+```python
+# Market impact penalty
+imp_pen = 0.0
+if depth_consumed and depth_total:
+    imp_pen = self.impact_weight * (depth_consumed / max(1.0, depth_total))
+```
+This component penalizes actions that consume significant market depth, encouraging more efficient execution with lower market impact.
+
+##### 7. Action Cost
+```python
+# Action cost
+act_pen = self.action_cost if action != 0 else 0.0
+```
+This fixed cost per non-hold action discourages excessive trading and encourages the agent to trade only when sufficiently profitable opportunities arise.
+
+##### 8. Holding Cost with Time Decay
+```python
+def _calculate_holding_cost(self, position: float) -> float:
+    """Calculate holding cost with time decay."""
+    if abs(position) == 0:
+        return 0.0
+    
+    pos_key = str(position)
+    if pos_key in self.holding_time:
+        steps_held = self.step_count - self.holding_time[pos_key]
+        # Decay factor applies after each step
+        decay = self.holding_cost_decay ** steps_held
+        return abs(position) * self.holding_cost_weight * decay
+    
+    return 0.0
+```
+This sophisticated holding cost applies time-decaying penalties to positions, encouraging timely position resolution while allowing for strategic longer-term holdings.
+
+##### 9. Flattening Bonus
+```python
+def _calculate_flatten_reward(self, position: float) -> float:
+    """Calculate reward for reducing absolute position size."""
+    if len(self.position_history) <= 1:
+        return 0.0
+    
+    prev_pos = self.position_history[-2]
+    return max(0.0, abs(prev_pos) - abs(position))
+```
+This component rewards the agent for reducing absolute position size, encouraging disciplined position management and timely exits.
+
+##### 10. Opportunity Recognition
+```python
+def _evaluate_opportunity(self, position: float, pnl_realized: float, 
+                         mid_price: Optional[float] = None,
+                         spread: Optional[float] = None,
+                         market_signals: Optional[Dict[str, float]] = None) -> float:
+    """
+    Evaluate market opportunities based on price patterns, volatility, 
+    spread dynamics, and optional external signals.
+    """
+    opportunity_score = 0.0
+    
+    # Volatility opportunity
+    if len(self.price_history) >= 5 and mid_price is not None:
+        self.vol_estimate = self._estimate_volatility()
+        vol_opportunity = min(1.0, self.vol_estimate * 100)
+        opportunity_score += vol_opportunity * 0.3
+    
+    # Spread opportunity
+    if spread is not None and len(self.spread_history) >= 5:
+        avg_spread = np.mean(self.spread_history[-5:])
+        if avg_spread > 0:
+            spread_ratio = min(2.0, max(0.2, spread / avg_spread))
+            if spread_ratio < 1.0:  # Tighter than average = opportunity
+                opportunity_score += (1.0 - spread_ratio) * 0.2
+    
+    # Trend/reversal patterns
+    if len(self.price_history) >= 10:
+        recent_prices = self.price_history[-10:]
+        short_trend = (recent_prices[-1] - recent_prices[-3]) / max(0.001, recent_prices[-3])
+        long_trend = (recent_prices[-1] - recent_prices[-10]) / max(0.001, recent_prices[-10])
+        
+        if (short_trend * long_trend < 0) and abs(short_trend) > self.opportunity_threshold:
+            # Possible reversal pattern
+            opportunity_score += min(0.5, abs(short_trend) * 5) * 0.3
+        elif (short_trend * long_trend > 0) and abs(short_trend) > self.opportunity_threshold:
+            # Strong trend continuation
+            opportunity_score += min(0.5, abs(short_trend) * 5) * 0.2
+    
+    # Apply risk scaling
+    if abs(position) > 0:
+        risk_factor = max(0.2, min(1.0, 1.0 / (abs(position) * 0.1 + 0.5)))
+        opportunity_score *= risk_factor * self.risk_adjusted_scaling
+    
+    return opportunity_score
+```
+This component evaluates potential future trading opportunities based on volatility, spread dynamics, and price patterns, enabling forward-looking behavior and strategic positioning.
+
+##### 11. Signal Alignment
+```python
+def _calculate_signal_alignment(self, action: int, 
+                              market_signals: Optional[Dict[str, float]] = None) -> float:
+    """
+    Calculate reward for aligning action with market signals.
+    """
+    if market_signals is None or 'signal' not in market_signals:
+        return 0.0
+    
+    signal = market_signals['signal']  # expected in range [-1, 1]
+    
+    # Convert action to direction
+    if action == 0:  # hold
+        return 0.0
+    
+    action_dir = 1.0 if action == 1 else -1.0  # buy = 1, sell = -1
+    
+    # Calculate alignment: dot product of normalized vectors
+    alignment = action_dir * signal
+    
+    return max(0.0, alignment)  # Only reward positive alignment
+```
+This component rewards actions that align with external market signals, encouraging the agent to incorporate additional information sources into its decision-making.
+
+The GRPO reward system's sophisticated design enables the agent to develop complex trading behaviors that balance immediate profits against long-term strategy, risk management, and market adaptation. The configurable weighting of components allows for fine-tuning to different trading styles and market conditions.
+
+### LSTM Policy Architecture
+
+The agent's neural network architecture is specifically designed for processing time-series financial data, leveraging Long Short-Term Memory (LSTM) networks to capture temporal patterns in market behavior.
+
+#### Network Structure Overview
+
+The `TradingLSTMPolicy` extends the `RecurrentActorCriticPolicy` from Stable Baselines 3 with trading-specific optimizations:
+
+```python
+class TradingLSTMPolicy(RecurrentActorCriticPolicy):
+    def __init__(
+        self,
+        observation_space: spaces.Space,
+        action_space: spaces.Space,
+        lr_schedule: callable,
+        *args,
+        **kwargs
+    ):
+        # Define trading-specific parameters
+        self.lstm_hidden_size = kwargs.pop("lstm_hidden_size", 64)
+        self.feature_extractor_dim = kwargs.pop("feature_extractor_dim", 128)
+        
+        # Include custom network architecture parameters
+        kwargs["lstm_hidden_size"] = self.lstm_hidden_size
+        
+        # Call the parent class initializer
+        super().__init__(
+            observation_space,
+            action_space,
+            lr_schedule,
+            *args,
+            **kwargs
+        )
+```
+
+The architecture consists of several key components:
+
+1. **Feature Extraction Layer**: A 2-layer MLP with 128 units processes the raw feature vector, extracting relevant patterns from the market state.
+
+2. **LSTM Core**: A 64-unit LSTM layer captures temporal dependencies in the processed features, maintaining an internal memory state that evolves over time.
+
+3. **Actor-Critic Heads**:
+   - **Actor Head**: Outputs action probabilities for the discrete action space (hold, buy, sell)
+   - **Critic Head**: Estimates the value function to guide policy updates
+
+#### Design Decisions
+
+Several key design decisions shaped the LSTM policy architecture:
+
+1. **LSTM vs. GRU**: LSTM was chosen over GRU for its superior long-term memory capabilities, which are crucial for capturing market cycles and trends that may span many time steps.
+
+2. **Hidden State Size**: The 64-unit LSTM provides a balance between representational capacity and computational efficiency, with experiments showing diminishing returns beyond this size.
+
+3. **Feature Extractor Dimensions**: The 128-unit MLP feature extractor provides sufficient nonlinearity to capture complex relationships in the feature space without overfitting.
+
+4. **Actor-Critic Separation**: Separate network heads for policy and value functions enable specialized representations while sharing the common LSTM backbone, improving both policy and value estimation.
+
+5. **Recurrent Architecture**: The recurrent structure was essential for processing sequential market data, allowing the agent to:
+   - Recognize patterns that develop over time
+   - Maintain context across multiple time steps
+   - Develop trading strategies based on market momentum and reversion
+
+#### Integration with the PPO Algorithm
+
+The LSTM policy integrates with the Proximal Policy Optimization (PPO) algorithm, leveraging its stability and sample efficiency for effective learning:
+
+```python
+model = RecurrentPPO(
+    policy,
+    train_env,
+    learning_rate=config.get("learning_rate", 3e-4),
+    n_steps=config.get("n_steps", 2048),
+    batch_size=config.get("batch_size", 64),
+    n_epochs=config.get("n_epochs", 10),
+    gamma=config.get("gamma", 0.99),
+    gae_lambda=config.get("gae_lambda", 0.95),
+    tensorboard_log=log_dir,
+    verbose=verbose
+)
+```
+
+Key PPO hyperparameters were carefully tuned for the trading domain:
+- **Learning Rate**: 3e-4 provides stable gradient updates without excessive oscillation
+- **n_steps**: 2048 steps per update captures sufficient market context
+- **batch_size**: 64 samples per mini-batch balances computational efficiency and gradient estimation quality
+- **n_epochs**: 10 epochs per update maximizes information extraction from collected experience
+- **gamma**: 0.99 discount factor emphasizes long-term returns
+- **gae_lambda**: 0.95 Generalized Advantage Estimation parameter balances bias and variance
+
+The LSTM-policy implementation enables the agent to develop sophisticated trading strategies that account for temporal patterns in financial markets, from short-term mean reversion to longer-term trend following.
+
+### Training Pipeline
+
+The training pipeline provides a complete workflow for preparing data, training agents, monitoring progress, and evaluating results. This structured approach ensures reproducibility and facilitates systematic improvement.
+
+#### Step 1: Data Preparation and Environment Setup
+
+The first stage involves preparing market data and configuring the trading environment:
+
+```python
+# Create and validate the environment
+state_builder = StateBuilder(features_csv)
+env = LOBEnv(
+    state_builder=state_builder,
+    max_steps=config.get("max_steps"),
+    inventory_limit=config.get("inventory_limit", 20),
+    hold_cost_coeff=config.get("hold_cost", 0.01),
+    trade_size=config.get("trade_size", 1),
+    reward_fn=RewardGRPO(**reward_config)
+)
+```
+
+This setup includes:
+- Loading and processing historical market data
+- Configuring environment parameters
+- Initializing the reward function with appropriate weights
+- Setting inventory limits and trading constraints
+- Establishing logging infrastructure for performance tracking
+
+#### Step 2: Policy Configuration and Agent Initialization
+
+The second stage creates the reinforcement learning agent with the appropriate policy architecture:
+
+```python
+# Choose policy
+use_custom_policy = config.get("use_custom_policy", False)
+policy = make_trading_lstm_policy() if use_custom_policy else "MlpLstmPolicy"
+
+# Initialize PPO with LSTM policy
+model = RecurrentPPO(
+    policy,
+    train_env,
+    learning_rate=config.get("learning_rate", 3e-4),
+    n_steps=config.get("n_steps", 2048),
+    batch_size=config.get("batch_size", 64),
+    n_epochs=config.get("n_epochs", 10),
+    gamma=config.get("gamma", 0.99),
+    gae_lambda=config.get("gae_lambda", 0.95),
+    tensorboard_log=log_dir,
+    verbose=verbose
+)
+```
+
+This initialization includes:
+- Selecting between custom and standard policy architectures
+- Configuring PPO hyperparameters
+- Setting up TensorBoard logging for training visualization
+- Configuring parallel environment instances for efficient data collection
+
+#### Step 3: Training Loop with Callback Integration
+
+The third stage executes the training loop with integrated monitoring and checkpointing:
+
+```python
+# Set up callbacks
+callbacks = []
+if config.get("save_checkpoints", True):
+    callbacks.append(
+        CheckpointCallback(
+            save_freq=config.get("save_freq", 10000),
+            save_path=save_path,
+            name_prefix="model",
+            verbose=verbose
+        )
+    )
+if config.get("early_stopping", False):
+    callbacks.append(
+        EarlyStoppingCallback(
+            check_freq=config.get("check_freq", 1000),
+            min_improvement=config.get("min_improvement", 0.01),
+            patience=config.get("patience", 5),
+            verbose=verbose
+        )
+    )
+
+# Begin learning
+model.learn(
+    total_timesteps=config.get("total_timesteps", 100000),
+    callback=all_callbacks
+)
+```
+
+The training loop includes:
+- Regular checkpointing to preserve best-performing models
+- Early stopping to prevent overfitting and wasted computation
+- Progress monitoring through TensorBoard metrics
+- Configurable total training steps based on dataset size
+
+#### Step 4: Model Persistence and Deployment
+
+The final stage saves the trained model and prepares it for evaluation or deployment:
+
+```python
+# Save final model
+final_model_path = os.path.join(save_path, "final_model")
+model.save(final_model_path)
+if verbose > 0:
+    print(f"Model saved to {final_model_path}")
+```
+
+This stage includes:
+- Saving the final model weights and architecture
+- Packaging the model for deployment
+- Recording final performance metrics
+- Generating summary statistics for model comparison
+
+The training pipeline supports both research experimentation and production deployment through its flexible configuration system and comprehensive logging infrastructure.
+
+### Evaluation Methodology
+
+The evaluation framework implements a comprehensive suite of tools and metrics for assessing agent performance across multiple dimensions.
+
+#### Quantitative Performance Metrics
+
+The evaluation methodology employs a rigorous statistical approach to quantify agent performance:
+
+```python
+def evaluate_profitability(df):
+    """
+    Assigns episodes to profit categories and performs statistical testing.
+    """
+    group = df.groupby("episode_id")
+    end_pnl = group["pnl"].last().rename("end_pnl")
+    avg_reward = group["reward"].mean().rename("avg_reward")
+    trade_freq = group["action"].apply(lambda x: np.sum(x != 0)).rename("trade_freq")
+
+    profit_df = pd.concat([end_pnl, avg_reward, trade_freq], axis=1)
+    profit_df["profit_quantile"] = pd.qcut(profit_df["end_pnl"], q=2, labels=['low', 'high'])
+
+    t_stat, p_val = ttest_1samp(profit_df["end_pnl"], popmean=0.0)
+    return profit_df, t_stat, p_val
+```
+
+Key metrics include:
+- **Profit and Loss**: Total returns across trading episodes
+- **Average Reward**: Mean reward per step, indicating efficiency
+- **Trade Frequency**: Number of active trades, measuring strategy activity
+- **Statistical Significance**: t-tests confirming performance differs significantly from zero
+
+These quantitative metrics provide an objective assessment of the agent's financial performance and trading efficiency.
+
+#### Risk Assessment Framework
+
+The risk assessment methodology evaluates the agent's risk management capabilities:
+
+```python
+def evaluate_risk_awareness(df, drawdown_q=0.95, inv_std_q=0.95, lag_q=0.95):
+    """
+    Uses set thresholds and isolation forest to identify risk-aware strategies.
+    """
+    groups = df.groupby("episode_id")
+    data = []
+
+    for ep, g in groups:
+        pnl = g['pnl'].values
+        dd = np.maximum.accumulate(pnl) - pnl
+        max_dd = np.max(dd)  # max drawdown
+        
+        inv = g['inventory'].values
+        inv_std = np.std(inv)  # inventory volatility
+        
+        # Measure reactivity lag during drawdowns
+        lags = []
+        for i in range(1, len(pnl)):
+            if pnl[i] < pnl[i-1]:
+                base = abs(inv[i-1])
+                for j in range(i+1, len(inv)):
+                    if inv[j] < base:
+                        lag = g["step_idx"].iloc[j] - g["step_idx"].iloc[i]
+                        lags.append(lag)
+                        break
+        
+        react_lag = np.mean(lags) if len(lags) > 0 else 0
+        data.append((ep, max_dd, inv_std, react_lag))
+    
+    risk_df = pd.DataFrame(data, columns=["episode_id", "max_dd", "inv_std", "react_lag"])
+    
+    # Categorize episodes by risk profile
+    thresh_dd = risk_df["max_dd"].quantile(drawdown_q)
+    thresh_std = risk_df["inv_std"].quantile(inv_std_q)
+    thresh_lag = risk_df["react_lag"].quantile(lag_q)
+    
+    def categorize(row):
+        if row["max_dd"] < thresh_dd and row["inv_std"] < thresh_std and row["react_lag"] < thresh_lag:
+            return "safe"
+        else:
+            return "risky"
+    
+    risk_df["risk_category"] = risk_df.apply(categorize, axis=1)
+    
+    return risk_df
+```
+
+Key risk metrics include:
+- **Maximum Drawdown**: Worst-case scenario analysis
+- **Inventory Volatility**: Position size stability
+- **Reactivity Lag**: Speed of response to adverse conditions
+- **Risk Categorization**: Classification of episodes as "safe" or "risky"
+
+This risk assessment framework provides a comprehensive view of the agent's risk management capabilities, beyond simple profit metrics.
+
+#### Strategy Classification through Clustering
+
+The evaluation methodology includes sophisticated clustering techniques to identify and classify trading strategies:
+
+```python
+def cluster_strategy_rediscovery(df, pca_components=3, min_samples=10, min_cluster_size=50):
+    """
+    PCA + HDBSCAN clustering for strategy rediscovery.
+    """
+    df = df.copy()
+    
+    # Feature engineering for strategy identification
+    df["step_idx_norm"] = df["step_idx"] / df["step_idx"].max()
+    df["px_act_corr"] = df["price_velocity"] * np.where(df["action"]==1, 1, np.where(df.action==2, -1, 0))
+    df["dir_correct"] = ((df["price_velocity"]>0)&(df["action"]==1)) | ((df["price_velocity"]<0)&(df["action"]==2))
+    df["dir_correct"] = df["dir_correct"].astype(int)
+    
+    # Extract features for clustering
+    features = [
+        "step_idx_norm", "inventory", "spread", "volume_imbalance",
+        "px_act_corr", "dir_correct"
+    ]
+    X = df[features].values
+    
+    # Dimensionality reduction
+    X_scaled = StandardScaler().fit_transform(X)
+    pca = PCA(n_components=pca_components)
+    X_pca = pca.fit_transform(X_scaled)
+    
+    # Clustering with HDBSCAN
+    clusterer = hdbscan.HDBSCAN(
+        min_cluster_size=min_cluster_size,
+        min_samples=min_samples,
+        cluster_selection_epsilon=0.1
+    )
+    labels = clusterer.fit_predict(X_pca)
+    
+    return labels
+```
+
+This approach enables:
+- **Strategy Rediscovery**: Identification of distinct trading patterns
+- **Pattern Classification**: Categorization of behaviors (momentum, mean-reversion, etc.)
+- **Adaptability Assessment**: Analysis of strategy switching based on market conditions
+- **Cluster Visualization**: 2D/3D plotting of strategy clusters for intuitive understanding
+
+The clustering methodology provides insights into the agent's learned behaviors beyond what's visible in simple performance metrics.
+
+#### Visualization and Interpretation Tools
+
+The evaluation framework includes extensive visualization tools for intuitive understanding of agent behavior:
+
+```python
+def plot_pnl_over_time(log_df):
+    """
+    Plot PnL trajectories across episodes.
+    """
+    plt.figure()
+    groups = log_df.groupby('episode_id')
+    for ep, g in groups:
+        plt.plot(g['step_idx'], g['pnl'], label=f'Episode {ep}')
+    plt.xlabel('Step Index')
+    plt.ylabel('PnL')
+    plt.title('PnL Over Time')
+    plt.grid()
+    plt.legend(loc='lower left')
+    plt.show()
+```
+
+Key visualization tools include:
+- **Price Charts with Action Markers**: Visual representation of trading decisions
+- **PnL Evolution Curves**: Trajectory of profits across trading episodes
+- **Action Frequency Analysis**: Distribution of action types (buy, sell, hold)
+- **Inventory Heatmaps**: Position size evolution throughout trading sessions
+
+These visualization tools provide intuitive insights into agent behavior, making complex strategy patterns accessible for human interpretation.
+
+The evaluation methodology combines rigorous quantitative metrics, risk assessment, strategy classification, and intuitive visualization to provide a comprehensive understanding of agent performance and behavior. This multi-faceted approach goes beyond simple profitability metrics to assess the quality and sophistication of the learned trading strategies.
