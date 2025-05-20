@@ -1,0 +1,2 @@
+/vagrant/parsers/IEX/data/one_tick_parsed/20250211_trd.csv
+/vagrant/parsers/IEX/data/one_tick_parsed/20250211_prl.csv
