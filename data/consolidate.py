@@ -1,19 +1,23 @@
 import os
 import glob
 import pandas as pd
-
+from typing import List
 
 class Consolidator:
     """
-    Consolidate TOPS and DEEP streams into a merged 100 ms timeline with forward-filled book state
-    and trade flags/volumes.
+    Consolidate TOPS and DEEP streams into a merged 100 ms timeline with:
+      - forward-filled bid/ask book
+      - mid_price, spread
+      - volume imbalance
+      - last_trade_price, trade_volume, trade_flag
+      - price velocity (delta mid_price)
     """
     def __init__(self, tops_dir: str, deep_dir: str):
         self.tops_dir = tops_dir
         self.deep_dir = deep_dir
 
     def consolidate(self, out_csv: str):
-        # Load TOPS snapshots
+        # 1) Load TOPS snapshots
         tops_files = sorted(glob.glob(os.path.join(self.tops_dir, "*snap*.csv")))
         if not tops_files:
             raise FileNotFoundError(f"No TOPS files in {self.tops_dir}")
@@ -21,124 +25,123 @@ class Consolidator:
             pd.read_csv(f, parse_dates=["timestamp"]) for f in tops_files
         ], ignore_index=True).set_index("timestamp")
 
-        # Load DEEP bins
+        # 2) Load DEEP bins (or empty DataFrame)
         deep_files = sorted(glob.glob(os.path.join(self.deep_dir, "*ds*.csv")))
         if deep_files:
             deep = pd.concat([
                 pd.read_csv(f, parse_dates=["timestamp"]) for f in deep_files
             ], ignore_index=True).set_index("timestamp")
         else:
-            deep = pd.DataFrame(index=tops.index, columns=["price", "size", "type"]).
+            # create empty deep frame with expected columns
+            deep = pd.DataFrame(index=tops.index, columns=["price", "size", "type"])
 
-        # Merge
+        # 3) Merge and forward-fill
         merged = tops.join(deep, how="left")
+        for col in ["bid_price","bid_size","ask_price","ask_size"]:
+            merged[col] = merged[col].ffill()
 
-        # Forward-fill book state
-        merged[["bid_price","bid_size","ask_price","ask_size"]] = \
-            merged[["bid_price","bid_size","ask_price","ask_size"]].ffill()
-
-        # Last trade price
+        # 4) Last trade price, volume & flag
         merged["trade_price_only"] = merged["price"].where(merged["type"] == "trade_report")
         merged["last_trade_price"] = merged["trade_price_only"].ffill()
-        merged.drop(columns="trade_price_only", inplace=True)
+        merged["trade_volume"]     = merged["size"].fillna(0).astype(float)
+        merged["trade_flag"]       = (merged["type"] == "trade_report").astype(int)
+        merged.drop(columns=["price", "size", "type", "trade_price_only"], inplace=True)
 
-        # Trade volume and flag
-        merged["trade_volume"] = merged["size"].fillna(0)
-        merged["trade_flag"] = (merged["type"] == "trade_report").astype(int)
+        # 5) Compute derived features
+        merged["mid_price"]           = (merged["bid_price"] + merged["ask_price"]) / 2
+        merged["spread"]              = merged["ask_price"] - merged["bid_price"]
+        merged["volume_imbalance"]    = (
+            merged["bid_size"] - merged["ask_size"]
+        ) / (merged["bid_size"] + merged["ask_size"] + 1e-8)
+        merged["price_velocity"]      = merged["mid_price"].diff().fillna(0)
 
-        # Write
+        # 6) Write out
         os.makedirs(os.path.dirname(out_csv), exist_ok=True)
         merged.reset_index().to_csv(out_csv, index=False)
         print(f"Consolidated {len(tops_files)} TOPS + {len(deep_files)} DEEP → {out_csv}")
 
-
 class DepthSnapshotter:
     """
     Builds K-level LOB snapshots on a fixed ms cadence from raw PRL and trade CSVs.
+    Also computes mid_price, spread, volume_imbalance and price_velocity.
     """
     def __init__(self, prl_csv: str, trd_csv: str, depth: int = 5, ms: int = 100):
         self.prl_csv = prl_csv
         self.trd_csv = trd_csv
-        self.depth = depth
-        self.ms = ms
+        self.depth   = depth
+        self.ms      = ms
 
     def snapshot(self, out_csv: str):
-        # read raw events
-        prl = pd.read_csv(self.prl_csv, parse_dates=["timestamp"], utc=True)
-        trd = pd.read_csv(self.trd_csv, parse_dates=["timestamp"], utc=True)
+        # Read and parse timestamps, ensure UTC-aware
+        prl = pd.read_csv(self.prl_csv, parse_dates=["timestamp"])
+        prl["timestamp"] = pd.to_datetime(prl["timestamp"], utc=True)
+        trd = pd.read_csv(self.trd_csv, parse_dates=["timestamp"])
+        trd["timestamp"] = pd.to_datetime(trd["timestamp"], utc=True)
 
         # build time bins
         start = min(prl["timestamp"].min(), trd["timestamp"].min()).floor(f"{self.ms}ms")
-        end = max(prl["timestamp"].max(), trd["timestamp"].max()).ceil(f"{self.ms}ms")
-        bins = pd.date_range(start, end, freq=f"{self.ms}ms")
+        end   = max(prl["timestamp"].max(), trd["timestamp"].max()).ceil(f"{self.ms}ms")
+        bins  = pd.date_range(start, end, freq=f"{self.ms}ms", tz="UTC")
 
-        # init book dicts
-        bids = {}
-        asks = {}
-        snapshots = []
+        bids, asks = {}, {}
         last_trade_price = None
+        snapshots = []
+        prev_mid = None
 
         for t0 in bins:
             t1 = t0 + pd.Timedelta(milliseconds=self.ms)
-            # apply PRL updates
-            for _, row in prl[(prl.timestamp >= t0) & (prl.timestamp < t1)].iterrows():
-                price, size, ask_flag = row['Price'], row['Size'], row['ASK']
+
+            # PRL updates
+            mask_prl = (prl["timestamp"] >= t0) & (prl["timestamp"] < t1)
+            for _, row in prl.loc[mask_prl].iterrows():
+                price, size, ask_flag = row.Price, row.Size, row.ASK
                 book = asks if ask_flag else bids
                 if size > 0:
                     book[price] = size
                 else:
                     book.pop(price, None)
-                # keep only top-K
-                sorted_keys = sorted(book.keys(), reverse=not ask_flag)
-                for k in sorted_keys[self.depth:]:
+            # trim top-K
+            for (book, rev) in [(bids, True), (asks, False)]:
+                keys = sorted(book.keys(), reverse=rev)
+                for k in keys[self.depth:]:
                     book.pop(k, None)
 
-            # aggregate trades
-            trd_slice = trd[(trd.timestamp >= t0) & (trd.timestamp < t1)]
-            if not trd_slice.empty:
-                last_trade_price = trd_slice['Price'].iloc[-1]
-                trade_vol = trd_slice['Size'].sum()
+            # TRD aggregation
+            mask_trd = (trd["timestamp"] >= t0) & (trd["timestamp"] < t1)
+            slice_trd = trd.loc[mask_trd]
+            if not slice_trd.empty:
+                last_trade_price = slice_trd.Price.iloc[-1]
+                trade_vol = slice_trd.Size.sum()
                 trade_flag = 1
             else:
-                trade_vol = 0
+                trade_vol  = 0
                 trade_flag = 0
 
-            # snapshot levels
-            row = {'timestamp': t0}
-            for side, book in [('bid', bids), ('ask', asks)]:
-                levels = sorted(book.items(), key=lambda x: -x[0] if side=='bid' else x[0])
-                for lvl in range(self.depth):
-                    price_key = f"{side}_price_{lvl+1}"
-                    size_key = f"{side}_size_{lvl+1}"
-                    if lvl < len(levels):
-                        row[price_key], row[size_key] = levels[lvl]
-                    else:
-                        row[price_key], row[size_key] = 0, 0
+            # snapshot
+            row = {"timestamp": t0}
+            bid_levels = sorted(bids.items(), key=lambda x: -x[0])[:self.depth]
+            ask_levels = sorted(asks.items(), key=lambda x:  x[0])[:self.depth]
+            for i in range(self.depth):
+                row[f"bid_price_{i+1}"], row[f"bid_size_{i+1}"] = bid_levels[i] if i < len(bid_levels) else (0, 0)
+                row[f"ask_price_{i+1}"], row[f"ask_size_{i+1}"] = ask_levels[i] if i < len(ask_levels) else (0, 0)
+            row.update({
+                "last_trade_price":   last_trade_price or 0,
+                "trade_volume":       trade_vol,
+                "trade_flag":         trade_flag
+            })
+            # derived features
+            mid = (row["bid_price_1"] + row["ask_price_1"]) / 2
+            row["mid_price"]        = mid
+            row["spread"]           = row["ask_price_1"] - row["bid_price_1"]
+            row["volume_imbalance"] = (row["bid_size_1"] - row["ask_size_1"]) / \
+                                        (row["bid_size_1"] + row["ask_size_1"] + 1e-8)
+            row["price_velocity"]   = 0.0 if prev_mid is None else mid - prev_mid
+            prev_mid = mid
 
-            # add trades
-            row['last_trade_price'] = last_trade_price if last_trade_price is not None else 0
-            row['trade_volume'] = trade_vol
-            row['trade_flag'] = trade_flag
             snapshots.append(row)
 
-        df_snap = pd.DataFrame(snapshots).set_index('timestamp')
+        df_snap = pd.DataFrame(snapshots)
         os.makedirs(os.path.dirname(out_csv), exist_ok=True)
-        df_snap.reset_index().to_csv(out_csv, index=False)
+        df_snap.to_csv(out_csv, index=False)
         print(f"Depth snapshots written to {out_csv}")
 
-
-if __name__ == '__main__':
-    # example usage
-    c = Consolidator(
-        tops_dir='./processed_tops_snaps',
-        deep_dir='./processed_deep_ds'
-    )
-    c.consolidate(out_csv='./consolidated/AAPL_100ms_merged.csv')
-
-    ds = DepthSnapshotter(
-        prl_csv='./data/test_data_letter/A_prl.csv',
-        trd_csv='./data/test_data_letter/A_trd.csv',
-        depth=5,
-        ms=100
-    )
-    ds.snapshot(out_csv='./parsed/A_depth_100ms_AAPL.csv')
