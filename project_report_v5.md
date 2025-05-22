@@ -600,11 +600,38 @@ This computational approach will provide the foundation for our scaled implement
 
 <a name="eval-metrics"></a>
 ### 5.1 Multi-Metric Evaluation Framework
-[This section will describe the planned evaluation metrics including PnL, Sharpe ratio, drawdown analysis, and benchmark comparisons after experiments are completed.]
+
+Our evaluation notebook writes a step-level CSV during every rollout (`evaluation.logger`). A single call to **`evaluate()`** loads that log and returns a DataFrame containing timestamp, state id, action, reward, realized / unrealized PnL, and inventory as well as the LSTM hidden-state tensor for each step .
+From this table we derive four metric groups:
+
+| Group                  | What we compute                                                          | Where it is plotted                              |                              |                         |
+| ---------------------- | ------------------------------------------------------------------------ | ------------------------------------------------ | ---------------------------- | ----------------------- |
+| **Profitability**      | per-step reward, realized PnL, cumulative curves                         | line chart of cumulative reward & PnL            |                              |                         |
+| **Risk / Exposure**    | inventory trajectory, max                                                | inventory                                        | hit, terminal flatness check | inventory-vs-time plot  |
+| **Behavioural stats**  | action counts and ratios (Hold / Buy / Sell) per run and per-environment | simple bar chart and stacked bar by `env_id`     |                              |                         |
+| **Strategy structure** | 2-D scatter of state clusters to spot rediscovered vs. novel tactics     | UMAP-like cluster figures described in the demo  |                              |                         |
+
+Because the log is plain CSV we can re-run the notebook on **any checkpoint** to build a learning-curve table, or aggregate multiple episodes to compare training vs. test splits produced by the 70 / 30 splitter .
+Inventory limits and draw-down pressure are already baked into the GRPO reward (see `drawdown_weight` and `terminal_inventory_cost` in the config) so the same file provides all signals needed for comprehensive post-hoc analysis .
+
+---
 
 <a name="eval-viz"></a>
-### 5.2 Visualization & Analysis Tools
-[This section will outline our visualization tools and statistical analysis methods that will be used to evaluate agent performance.]
+### 5.2 Visualisation & Analysis Tools
+
+All plots are rendered with lightweight Matplotlib helpers so they run in any Colab session without extra dependencies.
+
+* **Reward & Equity curves** – `plot_reward_pnl()` draws cumulative reward and cumulative PnL on shared X-axis (step index) - example output in the test-set notebook .
+* **Inventory monitor** – a single-line plot of net inventory through time lets us spot limit breaches or long-only bias .
+* **Action-frequency bars** – quick glance at exploration vs. exploitation; optionally broken down per parallel environment so imbalances are obvious .
+* **Mid-price & trade overlays** – `feature_engineering.plot_mid_price()` and `plot_trades()` validate tape alignment by painting NBBO and marking real trades on top of the price path .
+* **Cluster scatter plots** – the notebook projects high-dimensional state/action pairs into 2-D to highlight groups corresponding to known strategies versus outliers that may hint at new alpha .
+* **Trading-day video** – `TradingDaySimulator` streams price, position, fills and PnL into an MP4; handy for demo reels or spotting pathological episodes frame-by-frame .
+
+Because every tool consumes the same universal log/feature files, extending the suite (e.g., adding latency heat-maps or per-symbol leader-boards once the 100-symbol corpus is online) only requires a new plotting cell—not changes to the core pipeline.
+
+
+
 
 <a name="conclusion"></a>
 ## 6 Conclusion
