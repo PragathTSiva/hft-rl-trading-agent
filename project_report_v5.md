@@ -78,7 +78,7 @@ Key objectives:
 
 Our 1-day prototype implements a modular reinforcement learning pipeline for algorithmic trading that consists of six primary components working together in a flexible, plug-and-play architecture. The system architecture enables independent development and testing of each module while maintaining compatibility through standardized interfaces.
 
-![Figure 1: Prototype System Architecture - Key components and data flow of the modular RL trading pipeline.](img/arch.png)
+<img src="img/arch.png" alt="Figure 1: Prototype System Architecture - Key components and data flow of the modular RL trading pipeline." width="800" style="max-width: 100%; height: auto;">
 
 The prototype system includes the following key components:
 
@@ -118,6 +118,13 @@ The training infrastructure was built for efficiency and stability. We implement
 
 #### Evaluation Framework
 Our evaluation framework provided tools to analyze agent performance. We calculated comprehensive metrics spanning profitability (PnL, returns), risk-adjustment (Sharpe ratio, drawdown), trade statistics, and position metrics. Visualization tools generated insightful charts for strategy understanding and refinement.
+
+#### Baseline Training Metrics
+<img src="img/reward_pnl_baseline.png" alt="Reward & PnL – baseline" width="600" style="max-width: 100%; height: auto;">
+
+<img src="img/inventory_baseline.png" alt="Inventory – baseline" width="600" style="max-width: 100%; height: auto;">
+
+<img src="img/actions_baseline.png" alt="Action Frequency – baseline" width="600" style="max-width: 100%; height: auto;">
 
 This systematic development process allowed us to create a functional algorithmic trading prototype using reinforcement learning. The modular design enables ongoing refinement and extension to more complex scenarios, as demonstrated in our subsequent 30-day, 100-symbol scale-up.
 
@@ -262,15 +269,15 @@ Our 1-day/1-symbol prototype demonstrates promising results across multiple dime
 
 #### Performance Metrics
 
-[Performance metrics and evaluation results will be added after running experiments]
+<img src="img/reward_pnl_test.png" alt="Reward & PnL – test" width="600" style="max-width: 100%; height: auto;">
 
 #### Strategy Classification
 
-[Strategy classification analysis will be conducted after training the agent and evaluating its behavior patterns]
+<img src="img/actions_test.png" alt="Action Frequency – test" width="600" style="max-width: 100%; height: auto;">
 
 #### Risk Management
 
-[Risk management evaluation will be added after analyzing the agent's behavior with respect to position sizing and response to market volatility]
+<img src="img/inventory_test.png" alt="Inventory – test" width="600" style="max-width: 100%; height: auto;">
 
 <a name="extension"></a>
 ## 4 Extension: 30-Day / 100-Symbol Scale
@@ -447,6 +454,13 @@ reward_components = {
 ```
 
 The GRPO reward function's sophistication represents a significant advancement over the prototype's basic PnL-based approach. By incorporating forward-looking components and advanced risk controls, it enables the agent to develop more nuanced trading strategies that balance immediate returns with future opportunities while maintaining prudent risk exposure. This approach aligns well with the objectives of professional trading systems that must optimize across multiple time horizons while strictly managing risk.
+
+#### Prototype Metrics with GRPO Reward
+<img src="img/reward_pnl_grpo.png" alt="Reward & PnL – GRPO" width="600" style="max-width: 100%; height: auto;">
+
+<img src="img/inventory_grpo.png" alt="Inventory – GRPO" width="600" style="max-width: 100%; height: auto;">
+
+<img src="img/actions_grpo.png" alt="Action Frequency – GRPO" width="600" style="max-width: 100%; height: auto;">
 
 <a name="ext-agent"></a>
 ### 4.4 Agent Upgrades & HPC Setup
