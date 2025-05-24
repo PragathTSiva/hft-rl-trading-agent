@@ -2,7 +2,7 @@
 # Team Bios
 ## Jadyn Chowdhury, <i>Team Lead</i>
 <p>
-<img src="https://media.licdn.com/media/AAYQAQSOAAgAAQAAAAAAAB-zrMZEDXI2T62PSuT6kpB6qg.png">
+<img src="https://media.licdn.com/media/AAYQAQSOAAgAAQAAAAAAAB-zrMZEDXI2T62PSuT6kpB6qg.png"  alt="Me" width="150" style="float: left; margin-right: 15px; border-radius: 50%;">
 
 Hi! My name is Jadyn Chowdhury. I am currently pursuing a dual degree in Computer Science and Aerospace Engineering at the University of Illinois at Urbana-Champaign, with an expected graduation date of May 2025. I am actively seeking full-time opportunities beginning after graduation, where I can apply my technical skills and interdisciplinary background to impactful challenges.
 
